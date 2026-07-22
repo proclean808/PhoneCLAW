@@ -98,6 +98,7 @@ export default function Personas() {
       await req(`/personas/${p.id}`, { method: "DELETE" });
       setItems((xs) => xs.filter((x) => x.id !== p.id));
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+      cancel();
     } catch (e: any) { setError(e?.message ?? "delete failed"); }
   };
 
