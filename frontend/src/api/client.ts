@@ -131,6 +131,9 @@ export interface ExecutionEvidence {
   artifacts: string[];
   verifications: { kind: string; passed: boolean; detail: string }[];
   gateway_reachable: boolean;
+  gateway_url?: string;
+  request_payload?: Record<string, unknown>;
+  response_payload?: Record<string, unknown>;
 }
 
 export interface AuditRecord {

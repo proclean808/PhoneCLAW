@@ -1,29 +1,43 @@
-// PlatFormula.ONE — planner orchestration.
+// PlatFormula.ONE — planner orchestration (multi-step).
 //
-// The full vertical slice runs here:
-//   transcript -> plan (llama_local | rule_based) -> policy eval -> approvals?
-//                -> real Termux gateway call -> verification -> audit record
+// Full vertical slice:
+//   transcript
+//     └─ plan (llama_local | rule_based)
+//         └─ policy eval (all steps, one call)
+//             └─ approval hold (creates approvals for require_approval steps)
+//                 └─ per-step: gateway call → verification → audit record
+//                 └─ halts on the first failed step; DENIED never runs
 //
-// This module is deliberately explicit — no shortcuts. Every branch that
-// cannot verify progress terminates with an honest verdict.
+// Every audit record carries the full outbound request payload (with the
+// token redacted to a stable hash prefix) AND the raw response body, so the
+// trail proves what actually crossed the wire. When reasoning is llama_local
+// the reasoning trace (request+response) is stored in a separate audit
+// record tagged reasoning so both halves of the pipeline are auditable.
 
 import { api, Capability, Plan, PolicyEvaluation, ExecutionEvidence, AuditRecord } from "@/src/api/client";
 import { callGateway, ExecutionOutcome } from "@/src/api/termuxGateway";
-import { planWithLlama, LlamaConfig } from "@/src/api/llamaClient";
+import { planWithLlama, LlamaConfig, LlamaPlanResponse } from "@/src/api/llamaClient";
 import { config } from "@/src/state/config";
 
 export interface RunResult {
   transcript: string;
   reasoning_source: "llama_local" | "rule_based";
-  reasoning_reason?: string;                 // e.g. why we dropped to rule_based
+  reasoning_reason?: string;
+  reasoning_audit_id?: string;      // audit id of the reasoning record when llama_local
   plan?: Plan;
   evaluation?: PolicyEvaluation;
   requiresApproval?: boolean;
-  approvalIds?: string[];                    // created when approval is required
-  execution?: ExecutionOutcome;
-  audit?: AuditRecord;
+  approvalIds?: string[];
+  stepOutcomes: {
+    step_index: number;
+    capability_id: string;
+    outcome?: ExecutionOutcome;
+    audit_id?: string;
+    verdict: "success" | "partial" | "failed" | "denied" | "pending" | "skipped";
+    message: string;
+  }[];
   verdict: "success" | "partial" | "failed" | "denied" | "pending";
-  message: string;                           // human-facing summary (also spoken)
+  message: string;
 }
 
 function briefCaps(caps: Capability[]) {
@@ -35,6 +49,31 @@ function briefCaps(caps: Capability[]) {
   }));
 }
 
+async function recordReasoningAudit(transcript: string, r: LlamaPlanResponse): Promise<string | undefined> {
+  try {
+    const rec = await api.createAudit({
+      kind: "system",
+      verdict: r.ok ? "success" : "failed",
+      summary: r.ok
+        ? `llama_local produced ${r.steps.length} step(s) in ${r.runtime_ms}ms — intent="${r.intent}"`
+        : `llama_local: ${r.reason ?? "no plan"}`,
+      tags: ["reasoning", "llama_local"],
+      args: {
+        // Store the full transaction so the audit is genuinely useful:
+        url: r.url,
+        http_status: r.http_status,
+        model: r.model,
+        runtime_ms: r.runtime_ms,
+        request_body: r.request_body,
+        response_body: r.response_body,
+        raw_completion: r.raw,
+      } as any,
+      completed_at: new Date().toISOString(),
+    });
+    return rec.id;
+  } catch { return undefined; }
+}
+
 export async function planFromTranscript(transcript: string) {
   const tier = await config.getTier();
   const caps = await api.listCapabilities();
@@ -43,6 +82,7 @@ export async function planFromTranscript(transcript: string) {
     const llama = await config.getLlama();
     const cfg: LlamaConfig = { url: llama.url, model: llama.model };
     const r = await planWithLlama(cfg, { transcript, capabilities: briefCaps(caps) });
+    const reasoning_audit_id = await recordReasoningAudit(transcript, r);
     if (r.ok && r.steps.length > 0) {
       const plan = await api.createPlan({
         transcript,
@@ -50,27 +90,20 @@ export async function planFromTranscript(transcript: string) {
         steps: r.steps,
         intent_override: r.intent,
       });
-      return { plan, reasoning_source: "llama_local" as const, reasoning_reason: undefined };
+      return { plan, reasoning_source: "llama_local" as const, reasoning_reason: undefined, reasoning_audit_id };
     }
-    // Local reasoning unavailable — DO NOT fall back to any cloud model.
-    // Fall back to the rule-based parser and label it as such.
     try {
       const plan = await api.createPlan({ transcript, reasoning_source: "rule_based" });
-      return {
-        plan,
-        reasoning_source: "rule_based" as const,
-        reasoning_reason: r.reason || "local reasoning returned no usable steps",
-      };
+      return { plan, reasoning_source: "rule_based" as const,
+               reasoning_reason: r.reason || "local reasoning returned no usable steps",
+               reasoning_audit_id };
     } catch (e: any) {
-      return {
-        plan: undefined,
-        reasoning_source: "rule_based" as const,
-        reasoning_reason: `${r.reason || "llama unavailable"} · rule-based: ${e.message}`,
-      };
+      return { plan: undefined, reasoning_source: "rule_based" as const,
+               reasoning_reason: `${r.reason || "llama unavailable"} · rule-based: ${e.message}`,
+               reasoning_audit_id };
     }
   }
 
-  // rule_based tier
   try {
     const plan = await api.createPlan({ transcript, reasoning_source: "rule_based" });
     return { plan, reasoning_source: "rule_based" as const, reasoning_reason: undefined };
@@ -80,30 +113,25 @@ export async function planFromTranscript(transcript: string) {
 }
 
 function toEvidence(outcome: ExecutionOutcome): ExecutionEvidence {
-  if (!outcome.reachable || !outcome.response) {
-    return {
-      exit_code: -1,
-      stdout: "",
-      stderr: outcome.reason || "gateway unreachable",
-      duration_ms: 0,
-      artifacts: [],
-      verifications: outcome.clientVerifications,
-      gateway_reachable: outcome.reachable,
-    };
-  }
-  return {
-    exit_code: outcome.response.exit_code,
-    stdout: outcome.response.stdout,
-    stderr: outcome.response.stderr,
-    duration_ms: outcome.response.duration_ms,
-    artifacts: outcome.response.artifacts ?? [],
+  const base: ExecutionEvidence = {
+    exit_code: outcome.response?.exit_code ?? -1,
+    stdout: outcome.response?.stdout ?? "",
+    stderr: outcome.response?.stderr ?? (outcome.reason ?? ""),
+    duration_ms: outcome.response?.duration_ms ?? 0,
+    artifacts: outcome.response?.artifacts ?? [],
     verifications: outcome.clientVerifications,
-    gateway_reachable: true,
+    gateway_reachable: outcome.reachable,
+    gateway_url: outcome.gateway_url,
+    request_payload: outcome.requestForAudit,
+    response_payload: outcome.responseForAudit,
   };
+  return base;
 }
 
 export async function executePlan(plan: Plan): Promise<RunResult> {
   const evaluation = await api.evaluate(plan);
+  const stepOutcomes: RunResult["stepOutcomes"] = [];
+
   if (evaluation.overall === "deny") {
     const denied = evaluation.decisions.find((d) => d.effect === "deny");
     const message = `Policy denied: ${denied?.reason ?? "no reason provided"}`;
@@ -116,10 +144,18 @@ export async function executePlan(plan: Plan): Promise<RunResult> {
       tags: ["policy", "denied"],
       completed_at: new Date().toISOString(),
     });
+    for (let i = 0; i < plan.steps.length; i++) {
+      stepOutcomes.push({
+        step_index: i,
+        capability_id: plan.steps[i].capability_id,
+        verdict: "denied",
+        message: evaluation.decisions[i]?.reason ?? "denied",
+      });
+    }
     return {
       transcript: plan.transcript,
       reasoning_source: plan.reasoning_source as any,
-      plan, evaluation, audit,
+      plan, evaluation, stepOutcomes,
       verdict: "denied", message,
     };
   }
@@ -147,17 +183,25 @@ export async function executePlan(plan: Plan): Promise<RunResult> {
       summary: `Awaiting owner approval for ${approvalIds.length} step(s).`,
       tags: ["approval", "pending"],
     });
+    for (let i = 0; i < plan.steps.length; i++) {
+      const dec = evaluation.decisions[i];
+      stepOutcomes.push({
+        step_index: i,
+        capability_id: plan.steps[i].capability_id,
+        verdict: dec?.effect === "require_approval" ? "pending" : "skipped",
+        message: dec?.reason ?? "",
+      });
+    }
     return {
       transcript: plan.transcript,
       reasoning_source: plan.reasoning_source as any,
-      plan, evaluation, audit,
+      plan, evaluation, stepOutcomes,
       requiresApproval: true, approvalIds,
       verdict: "pending",
       message: `Awaiting approval — ${approvalIds.length} step(s) held.`,
     };
   }
 
-  // ALLOWED — execute each step through the real gateway.
   return await runApprovedPlan(plan, evaluation);
 }
 
@@ -167,53 +211,74 @@ export async function runApprovedPlan(plan: Plan, evaluation: PolicyEvaluation):
   const gw = await config.getGateway();
   const token = await config.getGatewayToken();
 
-  // Only executing the first step in V1 — planner rarely emits multi-step
-  // plans; when it does the UX presents them one at a time.
-  const step = plan.steps[0];
-  const cap = capById.get(step.capability_id);
-  if (!cap) {
-    const message = `Unknown capability at runtime: ${step.capability_id}`;
+  const stepOutcomes: RunResult["stepOutcomes"] = [];
+  let overall: "success" | "partial" | "failed" = "success";
+  let firstFailIdx = -1;
+
+  for (let i = 0; i < plan.steps.length; i++) {
+    const step = plan.steps[i];
+    const cap = capById.get(step.capability_id);
+    if (!cap) {
+      const msg = `Unknown capability at runtime: ${step.capability_id}`;
+      const audit = await api.createAudit({
+        kind: "system", plan_id: plan.id, verdict: "failed", summary: msg,
+        tags: ["runtime", "unknown-capability"],
+      });
+      stepOutcomes.push({ step_index: i, capability_id: step.capability_id, audit_id: audit.id,
+                          verdict: "failed", message: msg });
+      overall = "failed"; firstFailIdx = i; break;
+    }
+
+    const outcome = await callGateway({ url: gw.url, authToken: token }, cap, step.args, step.cwd);
+    const evidence = toEvidence(outcome);
+    const stepVerdict = outcome.reachable ? outcome.verdict : "failed";
+    const summary = outcome.reachable
+      ? `[${i+1}/${plan.steps.length}] ${cap.label}: exit=${outcome.response?.exit_code} · ${outcome.verdict}`
+      : `[${i+1}/${plan.steps.length}] ${cap.label} — ${outcome.reason}`;
     const audit = await api.createAudit({
-      kind: "system", plan_id: plan.id, verdict: "failed", summary: message,
-      tags: ["runtime", "unknown-capability"],
+      kind: "execution",
+      plan_id: plan.id,
+      capability_id: cap.id,
+      args: step.args,
+      verdict: stepVerdict,
+      summary,
+      evidence,
+      tags: ["gateway", cap.id, `step-${i}`],
+      completed_at: new Date().toISOString(),
     });
-    return {
-      transcript: plan.transcript, reasoning_source: plan.reasoning_source as any,
-      plan, evaluation, audit, verdict: "failed", message,
-    };
+    stepOutcomes.push({
+      step_index: i, capability_id: cap.id, outcome, audit_id: audit.id,
+      verdict: stepVerdict,
+      message: outcome.reachable
+        ? (stepVerdict === "success" ? `Done.` :
+           stepVerdict === "partial" ? `Ran but verification incomplete.` :
+                                       `Exit ${outcome.response?.exit_code}.`)
+        : (outcome.reason ?? "unreachable"),
+    });
+
+    if (stepVerdict === "failed") { overall = "failed"; firstFailIdx = i; break; }
+    if (stepVerdict === "partial" && overall === "success") overall = "partial";
   }
 
-  const outcome = await callGateway({ url: gw.url, authToken: token }, cap, step.args, step.cwd);
-  const evidence = toEvidence(outcome);
-  const verdict = outcome.reachable
-    ? outcome.verdict
-    : "failed";
-  const summary = outcome.reachable
-    ? `${cap.label}: exit=${outcome.response?.exit_code} · ${outcome.verdict}`
-    : `${cap.label} — ${outcome.reason}`;
-  const audit = await api.createAudit({
-    kind: "execution",
-    plan_id: plan.id,
-    capability_id: cap.id,
-    args: step.args,
-    verdict,
-    summary,
-    evidence,
-    tags: ["gateway", cap.id],
-    completed_at: new Date().toISOString(),
-  });
-  const message = outcome.reachable
-    ? (verdict === "success"
-        ? `Done: ${cap.label}.`
-        : verdict === "partial"
-          ? `${cap.label} ran but verification is incomplete.`
-          : `${cap.label} failed — exit ${outcome.response?.exit_code}.`)
-    : `Cannot complete ${cap.label} — ${outcome.reason}`;
+  // Skipped-tail records for steps we never reached
+  if (firstFailIdx >= 0) {
+    for (let i = firstFailIdx + 1; i < plan.steps.length; i++) {
+      stepOutcomes.push({ step_index: i, capability_id: plan.steps[i].capability_id,
+                          verdict: "skipped", message: "not attempted — earlier step failed" });
+    }
+  }
+
+  const message = overall === "success"
+    ? `Completed ${plan.steps.length} step(s).`
+    : overall === "partial"
+      ? `Completed with warnings across ${plan.steps.length} step(s).`
+      : `Halted at step ${firstFailIdx + 1}/${plan.steps.length}.`;
 
   return {
     transcript: plan.transcript,
     reasoning_source: plan.reasoning_source as any,
-    plan, evaluation, execution: outcome, audit,
-    verdict, message,
+    plan, evaluation, stepOutcomes,
+    verdict: overall,
+    message,
   };
 }

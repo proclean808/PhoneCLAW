@@ -140,7 +140,12 @@ class Approval(BaseModel):
     resolution: Optional[Literal["approved", "denied"]] = None
 
 class ExecutionEvidence(BaseModel):
-    """Client-reported evidence AFTER a real Termux gateway call."""
+    """Client-reported evidence AFTER a real Termux gateway call.
+
+    The full outbound `request_payload` and inbound `response_payload` are
+    stored verbatim so the audit trail proves what actually crossed the
+    wire — not just a summary. A trustworthy audit is the whole point.
+    """
     exit_code: int
     stdout: str = ""
     stderr: str = ""
@@ -148,6 +153,9 @@ class ExecutionEvidence(BaseModel):
     artifacts: List[str] = Field(default_factory=list)
     verifications: List[Dict[str, Any]] = Field(default_factory=list)  # [{kind, passed, detail}]
     gateway_reachable: bool = True
+    gateway_url: Optional[str] = None       # target URL the request was sent to
+    request_payload: Optional[Dict[str, Any]] = None   # full outbound wire body (auth_token redacted)
+    response_payload: Optional[Dict[str, Any]] = None  # full inbound wire body
 
 class AuditRecord(BaseModel):
     id: str = Field(default_factory=_uid)
@@ -542,11 +550,98 @@ class PersonaCreate(BaseModel):
     auto_answer: bool = False
     can_execute: bool = False
 
+class PersonaUpdate(BaseModel):
+    label: Optional[str] = None
+    number_pattern: Optional[str] = None
+    greeting: Optional[str] = None
+    auto_answer: Optional[bool] = None
+    can_execute: Optional[bool] = None
+
 @api.post("/personas", response_model=Persona)
 async def create_persona(req: PersonaCreate):
     p = Persona(**req.model_dump())
     await db.personas.insert_one(p.model_dump())
     return p
+
+@api.patch("/personas/{persona_id}", response_model=Persona)
+async def update_persona(persona_id: str, req: PersonaUpdate):
+    doc = await db.personas.find_one({"id": persona_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Persona not found")
+    patch = {k: v for k, v in req.model_dump().items() if v is not None}
+    if patch:
+        await db.personas.update_one({"id": persona_id}, {"$set": patch})
+        doc.update(patch)
+    return Persona(**doc)
+
+@api.delete("/personas/{persona_id}")
+async def delete_persona(persona_id: str):
+    res = await db.personas.delete_one({"id": persona_id})
+    if res.deleted_count == 0:
+        raise HTTPException(404, "Persona not found")
+    return {"ok": True, "deleted": persona_id}
+
+# ---------------------------------------------------------------------------
+# Preview-only PROXY endpoints for the local reference services
+# ---------------------------------------------------------------------------
+# In production the S26 app talks directly to Termux (127.0.0.1:8788) and to
+# llama-server (127.0.0.1:8080) — no proxy in the loop. In this preview the
+# app runs in a browser which cannot reach the container's localhost due to
+# mixed-content and cross-origin restrictions. To let the app prove real
+# round-trips against the reference implementations running inside this
+# container, we forward /api/gateway and /api/llama transparently. The auth
+# token, payload, and response are passed through verbatim; nothing here
+# validates auth — the gateway itself does.
+
+import httpx
+
+GATEWAY_LOCAL = os.environ.get("PF1_GATEWAY_LOCAL", "http://127.0.0.1:8788")
+LLAMA_LOCAL   = os.environ.get("PF1_LLAMA_LOCAL",   "http://127.0.0.1:8081")
+
+async def _forward(request_body: bytes, target: str, path: str,
+                   headers: Dict[str, str], method: str = "POST") -> Dict[str, Any]:
+    url = f"{target.rstrip('/')}{path}"
+    async with httpx.AsyncClient(timeout=60.0) as h:
+        try:
+            if method == "GET":
+                r = await h.get(url, headers=headers)
+            else:
+                r = await h.request(method, url, headers=headers, content=request_body)
+        except Exception as e:
+            return {"__proxy_error__": f"{type(e).__name__}: {e}", "status": 599}
+    return {
+        "status": r.status_code,
+        "headers": dict(r.headers),
+        "body": r.text,
+    }
+
+from fastapi import Request, Response
+
+@api.api_route("/gateway/{path:path}", methods=["GET", "POST"])
+async def gateway_proxy(path: str, request: Request):
+    """Transparent proxy → local Termux gateway. Auth is enforced by the gateway."""
+    method = request.method
+    body = await request.body()
+    headers = {k: v for k, v in request.headers.items() if k.lower() in ("authorization", "content-type", "accept")}
+    forwarded = await _forward(body, GATEWAY_LOCAL, f"/{path}", headers, method=method)
+    if "__proxy_error__" in forwarded:
+        return Response(content=f'{{"detail":"proxy_error: {forwarded["__proxy_error__"]}"}}',
+                        status_code=502, media_type="application/json")
+    return Response(content=forwarded["body"], status_code=forwarded["status"],
+                    media_type=forwarded["headers"].get("content-type", "application/json"))
+
+@api.api_route("/llama/{path:path}", methods=["GET", "POST"])
+async def llama_proxy(path: str, request: Request):
+    """Transparent proxy → local llama-server."""
+    method = request.method
+    body = await request.body()
+    headers = {k: v for k, v in request.headers.items() if k.lower() in ("authorization", "content-type", "accept")}
+    forwarded = await _forward(body, LLAMA_LOCAL, f"/{path}", headers, method=method)
+    if "__proxy_error__" in forwarded:
+        return Response(content=f'{{"detail":"proxy_error: {forwarded["__proxy_error__"]}"}}',
+                        status_code=502, media_type="application/json")
+    return Response(content=forwarded["body"], status_code=forwarded["status"],
+                    media_type=forwarded["headers"].get("content-type", "application/json"))
 
 # --- diagnostics: a real end-to-end summary for the UI ---
 class ControlPlaneStatus(BaseModel):

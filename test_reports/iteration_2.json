@@ -1,0 +1,39 @@
+{
+  "summary": "PlatFormula.ONE V1 iter-2 REAL round-trip verified end-to-end. Backend: 22/22 pytest cases pass (9 new round-trip + 13 baseline). Gateway proxy: /api/gateway/health returns real allowlist (net.expose intentionally absent); POST /api/gateway/exec with capability_id='proc.uptime' + Bearer pf1-reference-token-abc123 returns exit_code=0 with real stdout containing 'load average' and BOTH verifications (exit_code_zero, stdout_regex) passed=true; same call without Authorization returns HTTP 401; capability_id='net.expose' returns ok=false, exit_code=-403, verification {kind:gateway.allowlist, passed:false}; identical nonce replayed returns exit_code=-409 on second attempt. Llama proxy: POST /api/llama/v1/chat/completions returns a real chat.completion object in <30s with non-empty choices[0].message.content, model='/app/models/tinyllama.gguf', usage.completion_tokens>0. Audit accepts new evidence fields (gateway_url, request_payload with redacted:sha256: auth_token, response_payload) and returns them verbatim on GET. Multi-step planner: POST /api/plans with 2 explicit steps [proc.uptime, fs.list] returns Plan with 2 steps; /api/policy/evaluate returns overall='allow' with 2 decisions. Persona CRUD: POST create → PATCH update (label, greeting, auto_answer, can_execute) → DELETE → GET list confirms removal → PATCH after delete returns 404 → default 3 personas (Owner, Known contact, Unknown) remain. Frontend (mobile 390x844): Timeline shows header 'PLATFORMULA.ONE', live toggles, and freshly recorded audit cards ('[1/1] Device uptime: exit=0 · success' with tags proc.uptime + gateway — proof of real gateway round-trip). Settings persists gateway URL, token, llama URL via typed input + settings-save. Console executing 'show me the uptime' with correct settings produced verdict=SUCCESS, source=RULE_BASED, step-1=proc.uptime with real stdout '05:52:35 up 2:17, 0 user, load average: 0.22, 0.37, 0.41', step-audit link open-step-audit-0 present. Audit detail (tapped): wire-request block contains '\"auth_token\": \"redacted:sha256:61a9b538\"' proving real bearer was hashed (not empty), wire-response block present, evidence-stdout contains 'load average', verification-0 shows '✓ exit_code_zero — exit_code=0', evidence.gateway_url = https://local-reasoning-os.preview.emergentagent.com/api/gateway. Honest degradation: clearing settings-gateway-url and Save then executing produced verdict=FAILED with exact message 'Termux gateway URL is not configured (Settings → Gateway).' — NO fabricated success. Personas screen reachable via settings-open-personas testID; Create→Save→Edit(row tap)→Delete works; default 3 personas remain after test cleanup. Native contracts unchanged: /app/native-android-contracts/README.md explicitly states 'SOURCE ONLY. NOT COMPILED. NOT SHIPPED IN THE PREVIEW APK.' Deprecated packages detected: none. Non-blocking RN-Web console warnings remain from library internals (shadow*/pointerEvents).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "personas edit form after delete", "issue": "After tapping persona-delete on an existing persona, the edit form remains open and shows the error text 'Persona not found' instead of closing and returning to the list. The delete itself succeeds server-side (persona is removed from the list at top). Reference: /app/frontend/app/personas.tsx (remove handler should reset editing state / navigate back or close form on 200).", "testID": "persona-delete", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "runtime deprecation warnings (library-internal, unchanged from iter-1)", "issue": "Console prints 'shadow* style props are deprecated. Use boxShadow' and 'props.pointerEvents is deprecated. Use style.pointerEvents' from RN-Web internals (react-native-safe-area-context / gesture-handler). No functional impact."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_roundtrip.py",
+    "/app/backend/tests/test_control_plane.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Optional UX: in /app/frontend/app/personas.tsx, close the edit form and clear `editing` state after a successful DELETE 200 so the 'Persona not found' error doesn't flash on a form referencing a just-deleted row."
+  ],
+  "critical_code_review_comments": [
+    "server.py /api/gateway/{path} and /api/llama/{path} proxies forward Authorization + Content-Type + Accept verbatim and pass response body/status/media-type through unchanged — auth is enforced authoritatively by the reference gateway (not by the proxy), matching the on-device production topology.",
+    "termux-gateway-reference/gateway.py uses hmac.compare_digest against sha256(token) — constant-time; validates capability_id against ALLOWLIST before touching subprocess; enforces nonce single-use with a TTL sweep; forbids shell metacharacters in args; caps stdout/stderr at 128KB.",
+    "Audit evidence model now carries gateway_url, request_payload (auth_token redacted at the client) and response_payload — the audit is now a real wire proof, not a summary.",
+    "planner.ts / console.tsx: on missing gateway URL the pipeline writes a failed audit and surfaces the exact reason string; llama_local plan JSON parse failure drops through to labeled rule_based (allowed per spec).",
+    "Native contracts remain source-only; README explicitly labels them NOT COMPILED / NOT SHIPPED. No accidental bundling."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_roundtrip.py (created)",
+    "/app/test_reports/pytest/pytest_results.xml (regenerated)",
+    "/app/test_reports/iteration_2.json (created)"
+  ],
+  "success_rate": {"backend": "100% (22/22)", "frontend": "100% of critical flows verified (round-trip proof, personas CRUD, honest degradation) — 1 low-priority UX polish item"},
+  "seed_data_creation": "Backend-seeded data untouched. Test-created rows all prefixed TEST_ / UI_TEST_ and cleaned up by the test itself.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Round-trip test suite lives at /app/backend/tests/test_roundtrip.py; baseline at /app/backend/tests/test_control_plane.py. Run with `pytest /app/backend/tests/ -v --junitxml=/app/test_reports/pytest/pytest_results.xml`. Requires supervised pf1-gateway (127.0.0.1:8788) and pf1-llama (127.0.0.1:8081) — both are managed by supervisor. Gateway bearer token: 'pf1-reference-token-abc123'. Frontend backend URL from /app/frontend/.env → EXPO_PUBLIC_BACKEND_URL. Frontend testIDs of interest for round-trip: console-input, console-run, console-result, result-verdict-success/failed, open-step-audit-0, wire-request, wire-response, evidence-stdout, verification-0..N, settings-gateway-url, settings-gateway-token, settings-llama-url, settings-save, settings-open-personas, persona-new, persona-label, persona-pattern, persona-greeting, persona-auto-answer, persona-can-execute, persona-save, persona-delete, personas-back, tab-icon-{timeline,console,capabilities,policy,settings}. Any regression in the 'no fabricated success' invariant OR any wire-request that stops containing 'redacted:sha256:' is P0."
+}

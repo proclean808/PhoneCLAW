@@ -1,12 +1,16 @@
 // PlatFormula.ONE — llama.cpp / llama-server client.
 //
 // We are the CLIENT. We do NOT run inference. We POST to a phone-local
-// llama-server HTTP endpoint (OpenAI-compatible /v1/chat/completions or the
-// native /completion route). If the endpoint is unreachable we surface that
-// fact — we do NOT silently fall back to a cloud model.
+// llama-server HTTP endpoint (OpenAI-compatible /v1/chat/completions). If
+// the endpoint is unreachable we surface that fact — we do NOT silently
+// fall back to a cloud model.
+//
+// For audit trustworthiness we return the raw request body sent, the raw
+// response body received, latency, and the model name reported by the
+// server — so an audit record can prove the actual completion happened.
 
 export interface LlamaConfig {
-  url: string;         // e.g. http://127.0.0.1:8080
+  url: string;
   model?: string;
   apiKeyOptional?: string;
 }
@@ -22,30 +26,55 @@ export interface LlamaPlanResponse {
   reasoning_source: "llama_local";
   intent: string;
   steps: { capability_id: string; args: Record<string, unknown> }[];
-  raw?: string;                  // the model's raw response (for the audit)
+  raw?: string;
   model?: string;
   runtime_ms: number;
+  request_body?: Record<string, unknown>;
+  response_body?: Record<string, unknown>;
+  http_status?: number;
+  url?: string;
 }
 
 const SYSTEM_PROMPT = `You are the on-device planner for PlatFormula.ONE.
-You MUST reply with strict JSON, nothing else. Do not wrap in markdown.
-Given a user's transcript and a list of registered capabilities, return:
-{
-  "intent": "<short imperative>",
-  "steps": [ { "capability_id": "<one of the ids>", "args": { ... } } ]
-}
-Only use capability ids from the list. Never invent capabilities.
-If no capability fits, return { "intent": "unknown", "steps": [] }.`;
+Reply with STRICT JSON only, no markdown, no prose. Shape:
+{"intent":"<verb phrase>","steps":[{"capability_id":"<id from list>","args":{...}}]}
+Only use capability ids from the list. If nothing fits: {"intent":"unknown","steps":[]}`;
 
 export async function healthCheck(cfg: LlamaConfig): Promise<{ ok: boolean; detail: string; runtime_ms: number }> {
   if (!cfg.url) return { ok: false, detail: "no url", runtime_ms: 0 };
   const start = Date.now();
+  const url = `${cfg.url.replace(/\/+$/, "")}/v1/models`;
   try {
-    const res = await fetch(`${cfg.url.replace(/\/+$/, "")}/health`);
+    const res = await fetch(url);
     return { ok: res.ok, detail: `HTTP ${res.status}`, runtime_ms: Date.now() - start };
   } catch (e: any) {
     return { ok: false, detail: e?.message || String(e), runtime_ms: Date.now() - start };
   }
+}
+
+function parsePlan(raw: string, valid: Set<string>): { intent: string; steps: { capability_id: string; args: Record<string, unknown> }[] } | null {
+  // Try direct parse
+  const tryOne = (s: string) => {
+    try {
+      const p = JSON.parse(s);
+      if (Array.isArray(p?.steps)) {
+        const steps = p.steps
+          .filter((x: any) => typeof x?.capability_id === "string" && valid.has(x.capability_id))
+          .map((x: any) => ({ capability_id: x.capability_id, args: x.args ?? {} }));
+        return { intent: p.intent || "unknown", steps };
+      }
+    } catch { /* ignore */ }
+    return null;
+  };
+  const direct = tryOne(raw);
+  if (direct) return direct;
+  // Extract first { ... } block (small models often wrap in text)
+  const m = raw.match(/\{[\s\S]*\}/);
+  if (m) {
+    const attempt = tryOne(m[0]);
+    if (attempt) return attempt;
+  }
+  return null;
 }
 
 export async function planWithLlama(
@@ -65,18 +94,17 @@ export async function planWithLlama(
   const body = {
     model: cfg.model || "local",
     messages: [
-      { role: "system", content: SYSTEM_PROMPT },
-      { role: "system", content: `Capabilities:\n${capBrief}` },
+      { role: "system", content: SYSTEM_PROMPT + "\n\nCapabilities:\n" + capBrief },
       { role: "user", content: req.transcript },
     ],
     temperature: 0.1,
-    max_tokens: 512,
-    response_format: { type: "json_object" },
+    max_tokens: 256,
   };
 
+  const url = `${cfg.url.replace(/\/+$/, "")}/v1/chat/completions`;
   let res: Response;
   try {
-    res = await fetch(`${cfg.url.replace(/\/+$/, "")}/v1/chat/completions`, {
+    res = await fetch(url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -90,52 +118,60 @@ export async function planWithLlama(
       reason: `llama-server unreachable: ${e?.message || String(e)}`,
       reasoning_source: "llama_local", intent: "", steps: [],
       runtime_ms: Date.now() - start,
+      request_body: body, url,
     };
   }
 
+  const rawText = await res.text();
   if (!res.ok) {
-    const txt = await res.text().catch(() => "");
     return {
       ok: false,
-      reason: `llama-server HTTP ${res.status}: ${txt.slice(0, 400)}`,
+      reason: `llama-server HTTP ${res.status}: ${rawText.slice(0, 400)}`,
       reasoning_source: "llama_local", intent: "", steps: [],
       runtime_ms: Date.now() - start,
+      request_body: body, url, http_status: res.status,
+      response_body: { body: rawText.slice(0, 4000) } as any,
     };
   }
 
-  const j = await res.json();
-  const raw: string = j.choices?.[0]?.message?.content ?? "";
-  let parsed: any;
-  try { parsed = JSON.parse(raw); }
+  let j: any;
+  try { j = JSON.parse(rawText); }
   catch {
     return {
       ok: false,
-      reason: `model returned non-JSON: ${raw.slice(0, 200)}`,
+      reason: `llama-server returned non-JSON: ${rawText.slice(0, 200)}`,
+      reasoning_source: "llama_local", intent: "", steps: [],
+      runtime_ms: Date.now() - start,
+      request_body: body, url, http_status: res.status,
+      response_body: { body: rawText.slice(0, 4000) } as any,
+    };
+  }
+
+  const raw: string = j.choices?.[0]?.message?.content ?? "";
+  const valid = new Set(req.capabilities.map((c) => c.id));
+  const parsed = parsePlan(raw, valid);
+
+  if (!parsed) {
+    return {
+      ok: false,
+      reason: "model output did not contain a valid plan JSON",
       reasoning_source: "llama_local", intent: "", steps: [], raw,
       runtime_ms: Date.now() - start,
+      request_body: body, url, http_status: res.status,
+      response_body: j, model: j.model,
     };
   }
-
-  if (!Array.isArray(parsed?.steps)) {
-    return {
-      ok: false, reason: "model JSON missing 'steps' array",
-      reasoning_source: "llama_local", intent: parsed?.intent || "", steps: [], raw,
-      runtime_ms: Date.now() - start,
-    };
-  }
-
-  // Sanity-filter: only accept steps whose capability_id is in the registry.
-  const valid = new Set(req.capabilities.map((c) => c.id));
-  const steps = parsed.steps.filter((s: any) => typeof s?.capability_id === "string" && valid.has(s.capability_id))
-    .map((s: any) => ({ capability_id: s.capability_id, args: s.args ?? {} }));
 
   return {
-    ok: true,
+    ok: parsed.steps.length > 0,
+    reason: parsed.steps.length === 0 ? "model returned no valid steps" : undefined,
     reasoning_source: "llama_local",
-    intent: parsed.intent || "unknown",
-    steps,
+    intent: parsed.intent,
+    steps: parsed.steps,
     raw,
     model: j.model,
     runtime_ms: Date.now() - start,
+    request_body: body, url, http_status: res.status,
+    response_body: j,
   };
 }

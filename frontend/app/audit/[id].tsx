@@ -1,9 +1,14 @@
-// Full audit record detail view. Reached from timeline / console cards.
+// Full audit record detail — the trustworthy receipt.
+// Shows verdict, evidence, and the ACTUAL request/response payloads that
+// crossed the wire. The audit trail is the whole point.
+
 import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Pressable } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
 
 import { api, AuditRecord } from "@/src/api/client";
 import { palette, radii, spacing, type, verdictColor } from "@/src/theme";
@@ -23,7 +28,7 @@ export default function AuditDetail() {
   if (err) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <Text style={styles.err}>{err}</Text>
+        <Text style={styles.err} testID="audit-error">{err}</Text>
       </SafeAreaView>
     );
   }
@@ -36,6 +41,10 @@ export default function AuditDetail() {
       </SafeAreaView>
     );
   }
+
+  const reqPayload = rec.evidence?.request_payload ?? (rec.args as any)?.request_body;
+  const respPayload = rec.evidence?.response_payload ?? (rec.args as any)?.response_body;
+  const reasoningTx = rec.tags.includes("reasoning") && rec.args ? (rec.args as any) : null;
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -56,6 +65,7 @@ export default function AuditDetail() {
           } />
           <StatusChip label={rec.kind} tone="info" />
           {rec.capability_id ? <StatusChip label={rec.capability_id} tone="info" /> : null}
+          {rec.tags.map((t) => <StatusChip key={t} label={t} tone="muted" />)}
         </View>
         <KV k="id" v={rec.id} />
         <KV k="started_at" v={rec.started_at} />
@@ -63,37 +73,62 @@ export default function AuditDetail() {
         {rec.plan_id ? <KV k="plan_id" v={rec.plan_id} /> : null}
         {rec.persona_id ? <KV k="persona_id" v={rec.persona_id} /> : null}
 
-        {rec.args ? (
-          <Section label="args">
-            <Text style={styles.mono}>{JSON.stringify(rec.args, null, 2)}</Text>
-          </Section>
-        ) : null}
-
         {rec.evidence ? (
           <Section label="evidence">
             <KV k="exit_code" v={String(rec.evidence.exit_code)} tone={rec.evidence.exit_code === 0 ? "ok" : "bad"} />
             <KV k="duration_ms" v={String(rec.evidence.duration_ms)} />
             <KV k="gateway" v={rec.evidence.gateway_reachable ? "reachable" : "UNREACHABLE"} tone={rec.evidence.gateway_reachable ? "ok" : "bad"} />
+            {rec.evidence.gateway_url ? <KV k="gateway_url" v={rec.evidence.gateway_url} /> : null}
             {rec.evidence.stdout ? (
-              <Section label="stdout" inner>
-                <Text style={styles.mono}>{rec.evidence.stdout || "∅"}</Text>
-              </Section>
+              <PreBlock label="stdout" content={rec.evidence.stdout} testID="evidence-stdout" />
             ) : null}
             {rec.evidence.stderr ? (
-              <Section label="stderr" inner tone="bad">
-                <Text style={[styles.mono, { color: palette.verdictFailed }]}>{rec.evidence.stderr}</Text>
-              </Section>
+              <PreBlock label="stderr" content={rec.evidence.stderr} tone="bad" testID="evidence-stderr" />
             ) : null}
             {rec.evidence.verifications.length ? (
               <Section label="verifications" inner>
                 {rec.evidence.verifications.map((v, i) => (
-                  <Text key={i} style={styles.mono}>
+                  <Text key={i} style={styles.mono} testID={`verification-${i}`}>
                     {v.passed ? "✓" : "✗"} {v.kind} — {v.detail}
                   </Text>
                 ))}
               </Section>
             ) : null}
           </Section>
+        ) : null}
+
+        {reqPayload ? (
+          <PreBlock
+            label="request payload sent to gateway (auth_token redacted)"
+            content={JSON.stringify(reqPayload, null, 2)}
+            testID="wire-request"
+            copyable
+          />
+        ) : null}
+
+        {respPayload ? (
+          <PreBlock
+            label="response payload received"
+            content={JSON.stringify(respPayload, null, 2)}
+            testID="wire-response"
+            copyable
+          />
+        ) : null}
+
+        {reasoningTx?.url ? (
+          <Section label="reasoning transaction">
+            <KV k="url" v={String(reasoningTx.url)} />
+            {reasoningTx.model ? <KV k="model" v={String(reasoningTx.model)} /> : null}
+            {reasoningTx.runtime_ms != null ? <KV k="runtime_ms" v={String(reasoningTx.runtime_ms)} /> : null}
+            {reasoningTx.http_status != null ? <KV k="http_status" v={String(reasoningTx.http_status)} /> : null}
+            {reasoningTx.raw_completion ? (
+              <PreBlock label="model raw completion" content={String(reasoningTx.raw_completion)} testID="reasoning-raw" />
+            ) : null}
+          </Section>
+        ) : null}
+
+        {rec.args && !reqPayload && !respPayload && !reasoningTx?.url ? (
+          <PreBlock label="args" content={JSON.stringify(rec.args, null, 2)} />
         ) : null}
       </ScrollView>
     </SafeAreaView>
@@ -116,12 +151,36 @@ const KV: React.FC<{ k: string; v: string; tone?: "ok" | "bad" }> = ({ k, v, ton
   </View>
 );
 
-const Section: React.FC<{ label: string; inner?: boolean; tone?: "bad"; children: React.ReactNode }> = ({ label, inner, tone, children }) => (
-  <View style={[styles.section, inner && styles.sectionInner, tone === "bad" && { borderColor: palette.verdictFailed + "55" }]}>
+const Section: React.FC<{ label: string; inner?: boolean; children: React.ReactNode }> = ({ label, inner, children }) => (
+  <View style={[styles.section, inner && styles.sectionInner]}>
     <Text style={styles.sectionLabel}>{label}</Text>
     {children}
   </View>
 );
+
+const PreBlock: React.FC<{ label: string; content: string; tone?: "bad"; testID?: string; copyable?: boolean }> = ({ label, content, tone, testID, copyable }) => {
+  const copy = async () => {
+    await Clipboard.setStringAsync(content);
+    Haptics.selectionAsync().catch(() => {});
+  };
+  return (
+    <View style={styles.section}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <Text style={styles.sectionLabel}>{label}</Text>
+        {copyable ? (
+          <Pressable onPress={copy} testID={`${testID}-copy`}>
+            <Text style={styles.copyLink}>COPY</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      <View style={[styles.pre, tone === "bad" && { borderColor: palette.verdictFailed + "55" }]}>
+        <Text style={[styles.preText, tone === "bad" && { color: palette.verdictFailed }]} selectable testID={testID}>
+          {content.trim() || "∅"}
+        </Text>
+      </View>
+    </View>
+  );
+};
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.bg },
@@ -143,22 +202,21 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.border,
   },
-  sectionInner: {
-    marginTop: spacing(3),
-    backgroundColor: palette.bg,
-  },
+  sectionInner: { marginTop: spacing(3), backgroundColor: palette.bg },
   sectionLabel: {
-    color: palette.textMuted,
-    fontFamily: type.mono,
-    fontSize: 10,
-    letterSpacing: 1.4,
+    color: palette.textMuted, fontFamily: type.mono, fontSize: 10, letterSpacing: 1.4,
     marginBottom: spacing(2),
   },
-  mono: {
-    color: palette.textSecondary,
-    fontFamily: type.mono,
-    fontSize: 12,
-    lineHeight: 17,
+  copyLink: { color: palette.act, fontFamily: type.mono, fontSize: 10, letterSpacing: 1.2 },
+  pre: {
+    marginTop: spacing(1),
+    backgroundColor: palette.bg,
+    borderColor: palette.border,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radii.sm,
+    padding: spacing(2),
   },
+  preText: { color: palette.textSecondary, fontFamily: type.mono, fontSize: 12, lineHeight: 17 },
+  mono: { color: palette.textSecondary, fontFamily: type.mono, fontSize: 12, lineHeight: 17 },
   err: { color: palette.verdictFailed, padding: spacing(4), fontFamily: type.mono },
 });

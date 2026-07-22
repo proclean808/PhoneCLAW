@@ -11,13 +11,17 @@ import {
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
 
 import { palette, radii, spacing, type } from "@/src/theme";
 import { StatusChip } from "@/src/components/StatusChip";
 import { config } from "@/src/state/config";
 import { healthCheck } from "@/src/api/llamaClient";
 
+const BACKEND = process.env.EXPO_PUBLIC_BACKEND_URL || "";
+
 export default function Settings() {
+  const router = useRouter();
   const [gwUrl, setGwUrl] = useState("");
   const [gwToken, setGwToken] = useState("");
   const [llamaUrl, setLlamaUrl] = useState("");
@@ -94,10 +98,36 @@ export default function Settings() {
               style={styles.input}
               testID="settings-gateway-token"
             />
-            <Pressable onPress={copyExampleContract} style={styles.smallBtn} testID="copy-contract">
-              <Text style={styles.smallBtnText}>COPY EXPECTED CONTRACT →</Text>
-            </Pressable>
+            <View style={{ flexDirection: "row", gap: spacing(2), marginTop: spacing(2), flexWrap: "wrap" }}>
+              <Pressable onPress={copyExampleContract} style={styles.smallBtn} testID="copy-contract">
+                <Text style={styles.smallBtnText}>COPY EXPECTED CONTRACT →</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  // Preview-environment preset: routes through the backend proxy
+                  // to the reference services running INSIDE this container.
+                  // The gateway itself still requires the real bearer token
+                  // (nothing is bypassed) — this only makes the URL reachable
+                  // from a browser that can't hit container-local 127.0.0.1.
+                  setGwUrl(`${BACKEND}/api/gateway`);
+                  setGwToken("pf1-reference-token-abc123");
+                  setLlamaUrl(`${BACKEND}/api/llama`);
+                  setLlamaModel("local");
+                }}
+                style={[styles.smallBtn, { borderColor: palette.verdictPartial }]}
+                testID="preset-preview"
+              >
+                <Text style={[styles.smallBtnText, { color: palette.verdictPartial }]}>USE PREVIEW REFERENCE</Text>
+              </Pressable>
+            </View>
           </Section>
+
+          <View style={{ marginHorizontal: spacing(4), marginBottom: spacing(3) }}>
+            <Pressable onPress={() => router.push("/personas" as any)} style={styles.linkRow} testID="settings-open-personas">
+              <Text style={styles.linkRowLabel}>Personas</Text>
+              <Text style={styles.linkRowArrow}>→</Text>
+            </Pressable>
+          </View>
 
           <Section title="LOCAL REASONING (llama.cpp)">
             <Label>llama-server URL</Label>
@@ -236,4 +266,16 @@ const styles = StyleSheet.create({
   saveText: {
     color: palette.textInverse, fontFamily: type.mono, fontWeight: "700", letterSpacing: 2,
   },
+  linkRow: {
+    padding: spacing(3),
+    backgroundColor: palette.surface,
+    borderRadius: radii.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.border,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  linkRowLabel: { color: palette.textPrimary, fontSize: 15 },
+  linkRowArrow: { color: palette.act, fontFamily: type.mono, fontSize: 18 },
 });
