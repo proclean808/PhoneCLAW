@@ -1,0 +1,213 @@
+// PlatFormula.ONE — Control-plane HTTP client.
+// Talks to the FastAPI service at EXPO_PUBLIC_BACKEND_URL under /api.
+// In production this same client points at the on-device control-plane process.
+
+const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
+
+if (!BASE) {
+  // Fail fast — we never hardcode URLs.
+  console.warn("[control-plane] EXPO_PUBLIC_BACKEND_URL is not set");
+}
+
+type Json = Record<string, unknown> | unknown[];
+
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
+  const url = `${BASE}/api${path}`;
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+  const text = await res.text();
+  let body: any = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+  if (!res.ok) {
+    const detail = body?.detail ?? res.statusText;
+    throw new Error(`[${res.status}] ${detail}`);
+  }
+  return body as T;
+}
+
+// ---- types (kept in sync with backend server.py) -------------------------
+
+export type Verdict = "success" | "partial" | "failed" | "denied" | "pending";
+
+export interface ArgSchema {
+  name: string;
+  type: "string" | "path" | "int" | "bool" | "enum";
+  required: boolean;
+  enum?: string[];
+  description: string;
+}
+
+export interface Verification {
+  kind: "exit_code_zero" | "file_exists" | "path_glob" | "stdout_regex" | "http_ok";
+  args: Record<string, unknown>;
+}
+
+export interface Capability {
+  id: string;
+  label: string;
+  description: string;
+  executable: string;
+  args: ArgSchema[];
+  requires_approval: boolean;
+  default_cwd?: string;
+  timeout_ms: number;
+  verifications: Verification[];
+  health_check?: Record<string, unknown>;
+  tags: string[];
+}
+
+export interface PolicyRule {
+  id: string;
+  match_capability: string;
+  effect: "allow" | "deny" | "require_approval";
+  reason: string;
+  priority: number;
+}
+
+export interface Persona {
+  id: string;
+  label: string;
+  number_pattern: string;
+  greeting: string;
+  auto_answer: boolean;
+  can_execute: boolean;
+}
+
+export interface PlanStep {
+  capability_id: string;
+  args: Record<string, unknown>;
+  cwd?: string;
+  timeout_ms?: number;
+}
+
+export interface Plan {
+  id: string;
+  transcript: string;
+  intent: string;
+  reasoning_source: "llama_local" | "rule_based" | "manual";
+  steps: PlanStep[];
+  created_at: string;
+}
+
+export interface PolicyDecision {
+  capability_id: string;
+  effect: "allow" | "deny" | "require_approval";
+  reason: string;
+  matched_rule_id?: string;
+}
+
+export interface PolicyEvaluation {
+  plan_id: string;
+  decisions: PolicyDecision[];
+  overall: "allow" | "deny" | "require_approval";
+}
+
+export interface Approval {
+  id: string;
+  plan_id: string;
+  step_index: number;
+  capability_id: string;
+  args: Record<string, unknown>;
+  reason: string;
+  created_at: string;
+  resolved_at?: string;
+  resolution?: "approved" | "denied";
+}
+
+export interface ExecutionEvidence {
+  exit_code: number;
+  stdout: string;
+  stderr: string;
+  duration_ms: number;
+  artifacts: string[];
+  verifications: { kind: string; passed: boolean; detail: string }[];
+  gateway_reachable: boolean;
+}
+
+export interface AuditRecord {
+  id: string;
+  kind: "execution" | "call" | "message" | "policy_denial" | "system";
+  plan_id?: string;
+  capability_id?: string;
+  args?: Record<string, unknown>;
+  verdict: Verdict;
+  summary: string;
+  evidence?: ExecutionEvidence;
+  persona_id?: string;
+  started_at: string;
+  completed_at?: string;
+  tags: string[];
+}
+
+export interface ControlPlaneStatus {
+  ok: boolean;
+  mongo_reachable: boolean;
+  capabilities: number;
+  rules: number;
+  personas: number;
+  open_approvals: number;
+  audit_records: number;
+  at: string;
+}
+
+// ---- routes --------------------------------------------------------------
+
+export const api = {
+  root: () => request<Json>(""),
+  status: () => request<ControlPlaneStatus>("/status/control-plane"),
+
+  listCapabilities: () => request<Capability[]>("/capabilities"),
+  getCapability: (id: string) => request<Capability>(`/capabilities/${id}`),
+
+  listRules: () => request<PolicyRule[]>("/policy/rules"),
+  evaluate: (plan: Plan) =>
+    request<PolicyEvaluation>("/policy/evaluate", {
+      method: "POST",
+      body: JSON.stringify({ plan }),
+    }),
+
+  createPlan: (input: {
+    transcript: string;
+    reasoning_source?: "llama_local" | "rule_based" | "manual";
+    steps?: PlanStep[];
+    intent_override?: string;
+  }) =>
+    request<Plan>("/plans", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  createApproval: (input: {
+    plan_id: string;
+    step_index: number;
+    capability_id: string;
+    args: Record<string, unknown>;
+    reason: string;
+  }) =>
+    request<Approval>("/approvals", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  listApprovals: (pending = true) => request<Approval[]>(`/approvals?pending=${pending}`),
+  resolveApproval: (id: string, resolution: "approved" | "denied") =>
+    request<Approval>(`/approvals/${id}`, {
+      method: "POST",
+      body: JSON.stringify({ resolution }),
+    }),
+
+  createAudit: (rec: Omit<AuditRecord, "id" | "started_at">) =>
+    request<AuditRecord>("/audit", { method: "POST", body: JSON.stringify(rec) }),
+  listAudit: (limit = 100) => request<AuditRecord[]>(`/audit?limit=${limit}`),
+  getAudit: (id: string) => request<AuditRecord>(`/audit/${id}`),
+
+  listPersonas: () => request<Persona[]>("/personas"),
+};

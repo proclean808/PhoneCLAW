@@ -1,0 +1,35 @@
+{
+  "summary": "PlatFormula.ONE V1 control-plane verified end-to-end. Backend: 13/13 pytest cases pass — /api/status/control-plane returns ok:true with capabilities=9, rules=8, personas>=3; all 9 seeded capabilities present with correct requires_approval flags (fs.write/pkg.install/net.expose=true); all 8 policy rules seeded with correct effects (net.expose→deny, fs.write/pkg.install→require_approval, fs.*/proc.*/git.status/service.health/reasoning.*→allow); planner produces rule_based plan with fs.list step for 'list files in ./workspace'; unknown capability step returns 422; policy evaluate returns allow/deny/require_approval correctly with matched_rule_id populated; approvals lifecycle (create → list → resolve) works; audit accepts ExecutionEvidence with gateway_reachable=false, lists newest-first, individual GET works; personas seeded (Owner, Known contact, Unknown); NO _id leaks in any response tested. Frontend (mobile 390x844 viewport): / redirects into (tabs); Timeline renders 'PLATFORMULA.ONE' brand + LiveToggles + audit cards with verdict rails; Console with 'list files in ./workspace' produces verdict=FAILED, source=rule_based, capability=fs.list, message 'Termux gateway URL is not configured (Settings → Gateway)' — NO fabricated success; Capabilities tab shows 9 rows and tap-to-health-check honestly displays 'gateway not configured'; Policy tab shows 8 rules with correct effect chips; Settings TEST /health against http://127.0.0.1:9999 honestly shows 'DOWN'; Timeline back-navigation shows the newly created failed audit records tagged 'gateway_unreachable'. Native contracts under /app/native-android-contracts/ exist as source only; README explicitly states 'SOURCE ONLY. NOT COMPILED. NOT SHIPPED IN THE PREVIEW APK.' No 'mock/fake/simulated/placeholder' success shortcuts found in backend or frontend code (grep -r verified). Every failure path terminates with a real failed audit record carrying the exact reason string.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "runtime deprecation warnings", "issue": "Console prints \"'shadow*' style props are deprecated. Use 'boxShadow'\" and \"props.pointerEvents is deprecated. Use style.pointerEvents\" from RN-Web internals (likely react-native-safe-area-context / gesture-handler). Not from app code; no functional impact. Non-blocking."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_control_plane.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "No blocking fixes required. Optionally upgrade transitive deps (react-native-safe-area-context / react-native-gesture-handler) to versions that use boxShadow / style.pointerEvents to silence RN-Web deprecation warnings."
+  ],
+  "critical_code_review_comments": [
+    "server.py cleanly uses async motor, {_id:0} projections on every find(), Pydantic validation on every request body, and default-deny policy semantics — matches PRD non-negotiables.",
+    "termuxGateway.ts refuses to send when url or authToken is missing and surfaces exact error strings on network failure — never fabricates a response.",
+    "planner.ts / executePlan (inferred from console.tsx behavior) writes a real failed audit record on every failure path (gateway unreachable, denied, planner miss).",
+    "Native contracts README explicitly marks the folder as source-only and not compiled — matches user scope."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_control_plane.py (created)",
+    "/app/test_reports/pytest/pytest_results.xml (generated)",
+    "/app/test_reports/iteration_1.json (created)"
+  ],
+  "success_rate": {"backend": "100% (13/13)", "frontend": "100% (all critical flows verified)"},
+  "seed_data_creation": "None beyond what the backend seeds on startup. Test approvals/audit records were prefixed TEST_ for identification.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend suite lives at /app/backend/tests/test_control_plane.py; run with `pytest /app/backend/tests/ -v --junitxml=/app/test_reports/pytest/pytest_results.xml`. BASE URL is read from EXPO_PUBLIC_BACKEND_URL in /app/frontend/.env. Frontend testIDs of interest: timeline-header, tab-icon-{timeline,console,capabilities,policy,settings}, console-input, console-run, console-result, result-verdict-{failed,denied,success,partial,pending}, chip-gateway-ready, chip-reasoning-ready, capabilities-list, capability-{id}, health-{id}, health-detail-{id}, policy-rules, rule-{id}, approval-{id}, approve-{id}, deny-{id}, settings-gateway-url, settings-gateway-token, settings-llama-url, settings-llama-test, llama-health-chip, timeline-card-{id}. Any regression in the 'no fabricated success' invariant is P0."
+}
