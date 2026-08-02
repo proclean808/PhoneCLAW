@@ -53,17 +53,27 @@ export function scoreSkills(transcript: string, skills: Skill[]): ScoredSkill[] 
   for (const skill of skills) {
     if (skill.status !== "active") continue;
     const titleTerms = new Set(terms(skill.title));
+    // `description` is the field the Agent Skills standard designates for
+    // exactly this decision — whether a skill is worth loading at all — so it
+    // is weighted alongside the title rather than treated as prose.
+    const descTerms = new Set(terms(skill.description));
     const tagTerms = new Set(skill.tags.flatMap(terms));
     const bodyTerms = new Set(terms(skill.body));
 
     let score = 0;
     const matched: string[] = [];
     for (const term of wanted) {
-      if (titleTerms.has(term)) { score += 3; matched.push(term); }
+      if (titleTerms.has(term) || descTerms.has(term)) { score += 3; matched.push(term); }
       else if (tagTerms.has(term)) { score += 2; matched.push(term); }
       else if (bodyTerms.has(term)) { score += 1; matched.push(term); }
     }
-    if (score > 0) scored.push({ skill, score, matched });
+    if (score === 0) continue;
+
+    // A skill that has actually worked before beats an equally-matching one
+    // that has never been used, but the bonus is capped so a single popular
+    // skill cannot crowd out a better match forever.
+    const proven = Math.min(skill.used_count ?? 0, 3) * 0.5;
+    scored.push({ skill, score: score + proven, matched });
   }
 
   return scored.sort((a, b) => {
@@ -93,7 +103,7 @@ export function selectRelevantSkills(
 
   for (const entry of ranked) {
     if (chosen.length >= limit) { truncated = true; break; }
-    const cost = entry.skill.title.length + entry.skill.body.length;
+    const cost = costOf(entry.skill);
     if (used + cost > budget) {
       // Skip this one but keep looking: a later, smaller skill may still fit.
       truncated = true;
@@ -114,4 +124,9 @@ export function renderMemoryBlock(skills: Skill[]): string {
     (s) => `### ${s.title}${s.tags.length ? ` [${s.tags.join(", ")}]` : ""}\n${s.body.trim()}`,
   );
   return parts.join("\n\n");
+}
+
+/** Budget cost of a skill, matching what `renderMemoryBlock` emits. */
+function costOf(skill: Skill): number {
+  return skill.title.length + skill.body.length;
 }

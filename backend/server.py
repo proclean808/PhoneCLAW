@@ -604,7 +604,7 @@ async def delete_persona(persona_id: str):
 # across tools without putting the first one anywhere.
 
 from skills import (  # noqa: E402
-    Skill, SkillRevision, slugify, checksum, to_markdown, from_markdown,
+    Skill, SkillRevision, slugify, checksum, summarise, to_markdown, from_markdown,
 )
 import memory_sync  # noqa: E402
 
@@ -651,6 +651,9 @@ async def _save_skill(skill: Skill) -> None:
 class SkillCreate(BaseModel):
     title: str
     body: str = ""
+    # The Agent Skills `description` — what other agents match on to decide
+    # whether to load this skill. Derived from the body when omitted.
+    description: Optional[str] = None
     slug: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
     source_agent: str = "platformula"
@@ -660,6 +663,7 @@ class SkillCreate(BaseModel):
 class SkillUpdate(BaseModel):
     title: Optional[str] = None
     body: Optional[str] = None
+    description: Optional[str] = None
     tags: Optional[List[str]] = None
     status: Optional[Literal["active", "archived"]] = None
     source_agent: Optional[str] = None
@@ -698,6 +702,7 @@ async def create_skill(req: SkillCreate):
         )
     skill = Skill(
         slug=slug, title=req.title, body=req.body, tags=req.tags,
+        description=(req.description or "").strip() or summarise(req.title, req.body),
         source_agent=req.source_agent, provenance=req.provenance,
         checksum=checksum(req.body, req.title),
     )
@@ -714,7 +719,8 @@ async def update_skill(ref: str, req: SkillUpdate):
     # Snapshot the state we are leaving, then advance.
     await _snapshot(current)
     updated = current.with_content(
-        title=req.title, body=req.body, tags=req.tags, status=req.status,
+        title=req.title, body=req.body, description=req.description,
+        tags=req.tags, status=req.status,
         source_agent=req.source_agent, provenance=req.provenance,
     )
     await _save_skill(updated)

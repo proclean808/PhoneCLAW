@@ -34,7 +34,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Protocol
 
-from skills import Skill, from_markdown, to_markdown, filename_for, slug_from_filename
+from skills import (
+    Skill, from_markdown, to_markdown, path_for, slug_from_path, SKILL_FILENAME,
+)
 
 
 @dataclass
@@ -150,31 +152,51 @@ class LocalFolderRemote:
         self.conflict_files: List[str] = []
 
     async def list_files(self) -> List[RemoteFile]:
-        out: List[RemoteFile] = []
+        """Both layouts: `<name>/SKILL.md` (the standard) and `<name>.md`
+        (flat, what this project wrote before adopting it, and what a person
+        creating a file by hand often produces).
+
+        When a skill exists in both, the standard layout wins — otherwise
+        migrating would resurrect the stale flat copy on the next sync.
+        """
         self.conflict_files = []
+        by_slug: Dict[str, RemoteFile] = {}
+
+        def consider(path: Path, rel: str, *, preferred: bool) -> None:
+            if is_conflict_copy(path.name) or is_conflict_copy(rel):
+                self.conflict_files.append(rel)   # reported, never parsed
+                return
+            if any(part.startswith(".") for part in Path(rel).parts):
+                return  # temp files and editor droppings
+            slug = slug_from_path(rel)
+            if slug in by_slug and not preferred:
+                return
+            by_slug[slug] = RemoteFile(name=rel, file_id=str(path),
+                                       modified_time=str(path.stat().st_mtime))
+
+        for path in sorted(self.directory.glob(f"*/{SKILL_FILENAME}")):
+            consider(path, f"{path.parent.name}/{path.name}", preferred=True)
         for path in sorted(self.directory.glob("*.md")):
-            if is_conflict_copy(path.name):
-                # Recorded for the report; never parsed as a skill.
-                self.conflict_files.append(path.name)
-                continue
-            if path.name.startswith("."):
-                continue  # our own temp files, and editor droppings
-            stat = path.stat()
-            out.append(RemoteFile(name=path.name, file_id=str(path),
-                                  modified_time=str(stat.st_mtime)))
-        return out
+            consider(path, path.name, preferred=False)
+
+        return [by_slug[s] for s in sorted(by_slug)]
 
     async def read_file(self, file: RemoteFile) -> str:
         return Path(file.file_id).read_text(encoding="utf-8")
 
     async def write_file(self, filename: str, content: str,
                          file: Optional[RemoteFile]) -> RemoteFile:
+        # An existing file is updated where it already lives, so a legacy flat
+        # `<name>.md` keeps working instead of being silently duplicated into
+        # the folder layout. New skills are written at `filename`, which is the
+        # standard `<name>/SKILL.md`.
         target = Path(file.file_id) if file else self.directory / filename
-        # Write-then-rename, in the same directory so the rename is atomic on
-        # one filesystem. A sync client can only ever observe the old file or
-        # the complete new one — never a truncated skill mid-upload.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Write-then-rename, into the target's own directory so the rename is
+        # atomic on one filesystem. A sync client can only ever observe the
+        # old file or the complete new one — never a truncated skill.
         fd, tmp_name = tempfile.mkstemp(
-            dir=str(self.directory), prefix=".pf1-tmp-", suffix=".md")
+            dir=str(target.parent), prefix=".pf1-tmp-", suffix=".md")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(content)
@@ -267,7 +289,7 @@ async def sync_skills(
         except Exception as e:  # one unreadable file must not sink the run
             report.errors.append(f"could not read {rf.name}: {type(e).__name__}: {e}")
             continue
-        parsed = from_markdown(text, fallback_slug=slug_from_filename(rf.name))
+        parsed = from_markdown(text, fallback_slug=slug_from_path(rf.name))
         remote_by_slug[parsed.slug] = (rf, parsed)
 
     local_by_slug = {s.slug: s for s in local_skills}
@@ -280,7 +302,7 @@ async def sync_skills(
             # Absent from the folder means "not there yet", never "deleted" —
             # a partially-synced folder must not be able to erase memory.
             if not dry_run:
-                await remote.write_file(filename_for(local), to_markdown(local), None)
+                await remote.write_file(path_for(local), to_markdown(local), None)
             report.actions.append(SyncAction(slug, "created_remote",
                                              "not present in the shared folder",
                                              local.revision, None))
@@ -304,7 +326,7 @@ async def sync_skills(
 
         if local.revision > rskill.revision:
             if not dry_run:
-                await remote.write_file(filename_for(local), to_markdown(local), rf)
+                await remote.write_file(path_for(local), to_markdown(local), rf)
             report.actions.append(SyncAction(slug, "pushed", "local is ahead",
                                              local.revision, rskill.revision))
             continue
@@ -325,7 +347,7 @@ async def sync_skills(
             winner = local.model_copy(deep=True)
             winner.revision = max(local.revision, rskill.revision) + 1
             if not dry_run:
-                await remote.write_file(filename_for(winner), to_markdown(winner), rf)
+                await remote.write_file(path_for(winner), to_markdown(winner), rf)
                 to_persist.append(winner)
             report.actions.append(SyncAction(slug, "pushed", "conflict resolved: prefer_local",
                                              local.revision, rskill.revision))

@@ -153,8 +153,11 @@ export interface AuditRecord {
 
 export interface Skill {
   id: string;
+  /** Agent Skills `name`: lowercase-hyphen, matches the folder on disk. */
   slug: string;
   title: string;
+  /** Agent Skills `description` — what agents match on to load the skill. */
+  description: string;
   body: string;
   tags: string[];
   source_agent: string;
@@ -164,6 +167,8 @@ export interface Skill {
   status: "active" | "archived";
   created_at: string;
   updated_at: string;
+  used_count: number;
+  last_used_at?: string | null;
 }
 
 export interface MemoryStatus {
@@ -276,11 +281,11 @@ export const api = {
   },
   getSkill: (ref: string) => request<Skill>(`/skills/${ref}`),
   createSkill: (input: {
-    title: string; body?: string; slug?: string; tags?: string[];
+    title: string; body?: string; description?: string; slug?: string; tags?: string[];
     source_agent?: string; provenance?: string;
   }) => request<Skill>("/skills", { method: "POST", body: JSON.stringify(input) }),
   updateSkill: (ref: string, input: {
-    title?: string; body?: string; tags?: string[];
+    title?: string; body?: string; description?: string; tags?: string[];
     status?: "active" | "archived"; source_agent?: string; provenance?: string;
   }) => request<Skill>(`/skills/${ref}`, { method: "PATCH", body: JSON.stringify(input) }),
 

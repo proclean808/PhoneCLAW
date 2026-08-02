@@ -37,10 +37,17 @@ from pydantic import BaseModel, Field
 
 SkillStatus = Literal["active", "archived"]
 
-# Conservative: lowercase, digits, dashes. This becomes a filename in a shared
-# folder, so it has to be safe on every filesystem and in a Drive query.
+# Conservative: lowercase, digits, dashes. This becomes a directory name in a
+# shared folder, so it has to be safe on every filesystem — and the Agent
+# Skills standard caps `name` at 64 characters and requires it to match the
+# parent folder, so that is the limit.
 _SLUG_SAFE = re.compile(r"[^a-z0-9]+")
-_MAX_SLUG = 80
+_MAX_SLUG = 64
+
+# The standard caps `description` at 1024 characters. It is the field other
+# agents match against to decide whether to load a skill at all, so it is not
+# decoration — it is the retrieval key.
+_MAX_DESCRIPTION = 1024
 
 
 def _now() -> str:
@@ -66,10 +73,32 @@ def checksum(body: str, title: str = "") -> str:
     return h.hexdigest()[:16]
 
 
+def summarise(title: str, body: str) -> str:
+    """Derive a description for a skill that arrived without one.
+
+    Externally-authored files and older records predate the field, and an
+    empty description makes a skill invisible to description-based matching —
+    both ours and any other agent's. First sentence of the body, falling back
+    to the title.
+    """
+    text = " ".join((body or "").strip().split())
+    if text:
+        # Stop at the first sentence end that is followed by whitespace, so
+        # "v1.2 is fine" doesn't get cut at the version number.
+        m = re.search(r"^(.{20,}?[.!?])(\s|$)", text)
+        candidate = m.group(1) if m else text
+        return candidate[:_MAX_DESCRIPTION].strip()
+    return (title or "").strip()[:_MAX_DESCRIPTION]
+
+
 class Skill(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    # `slug` is the Agent Skills `name`: lowercase-hyphen, matches the folder.
     slug: str
     title: str
+    # `description` is what other agents match on to decide whether to load
+    # this skill. Ours uses it the same way — see frontend/src/memory.ts.
+    description: str = ""
     body: str = ""
     tags: List[str] = Field(default_factory=list)
     # Which system contributed this. The whole premise is that memory outlives
@@ -81,8 +110,14 @@ class Skill(BaseModel):
     status: SkillStatus = "active"
     created_at: str = Field(default_factory=_now)
     updated_at: str = Field(default_factory=_now)
+    # Evidence that a skill is earning its place. Updated when a plan that
+    # used it succeeds, so ranking can favour memory that actually works
+    # rather than memory that merely matches.
+    used_count: int = 0
+    last_used_at: Optional[str] = None
 
     def with_content(self, *, title: Optional[str] = None, body: Optional[str] = None,
+                     description: Optional[str] = None,
                      tags: Optional[List[str]] = None, status: Optional[SkillStatus] = None,
                      source_agent: Optional[str] = None,
                      provenance: Optional[str] = None) -> "Skill":
@@ -93,10 +128,19 @@ class Skill(BaseModel):
         next_body = self.body if body is None else body
         next_sum = checksum(next_body, next_title)
         changed = next_sum != self.checksum
+        # An explicit description survives a body edit; an auto-derived one is
+        # refreshed, so it never drifts out of sync with what the skill says.
+        if description is not None:
+            next_desc = description.strip()[:_MAX_DESCRIPTION]
+        elif changed and self.description == summarise(self.title, self.body):
+            next_desc = summarise(next_title, next_body)
+        else:
+            next_desc = self.description
         return Skill(
             id=self.id,
             slug=self.slug,
             title=next_title,
+            description=next_desc,
             body=next_body,
             tags=self.tags if tags is None else tags,
             source_agent=self.source_agent if source_agent is None else source_agent,
@@ -106,6 +150,8 @@ class Skill(BaseModel):
             status=self.status if status is None else status,
             created_at=self.created_at,
             updated_at=_now() if changed else self.updated_at,
+            used_count=self.used_count,
+            last_used_at=self.last_used_at,
         )
 
 
@@ -137,14 +183,22 @@ _HEADER_KEYS = {
 
 
 def to_markdown(skill: Skill) -> str:
-    """Serialise to the shared-folder format.
+    """Serialise to SKILL.md, per the Agent Skills open standard.
+
+    `name` and `description` come first and carry the meaning the standard
+    assigns them, so Claude Code, Codex CLI, OpenCode and the other readers of
+    this format can load these files directly. Everything after them is ours;
+    the standard permits extra keys and readers ignore what they don't know.
 
     Ordering is fixed so an unchanged skill produces a byte-identical file —
     otherwise every sync would look like an edit and tools would fight.
     """
     header: Dict[str, Any] = {
+        # --- Agent Skills standard fields ---
+        "name": skill.slug,
+        "description": skill.description or summarise(skill.title, skill.body),
+        # --- PlatFormula extensions ---
         "id": skill.id,
-        "slug": skill.slug,
         "title": skill.title,
         "tags": list(skill.tags),
         "source_agent": skill.source_agent,
@@ -154,7 +208,10 @@ def to_markdown(skill: Skill) -> str:
         "status": skill.status,
         "created_at": skill.created_at,
         "updated_at": skill.updated_at,
+        "used_count": skill.used_count,
     }
+    if skill.last_used_at:
+        header["last_used_at"] = skill.last_used_at
     front = yaml.safe_dump(header, sort_keys=False, allow_unicode=True, default_flow_style=False)
     body = skill.body.rstrip("\n")
     return f"---\n{front}---\n\n{body}\n"
@@ -180,8 +237,9 @@ def from_markdown(text: str, *, fallback_slug: str = "") -> Skill:
             # Keep the body; treat the broken header as absent.
             header = {}
 
+    # `name` is the standard's field; `slug` is what our older files used.
     title = str(header.get("title") or "").strip()
-    slug = slugify(str(header.get("slug") or fallback_slug or title))
+    slug = slugify(str(header.get("name") or header.get("slug") or fallback_slug or title))
     if not title:
         # Prefer a leading markdown heading, else the slug, so an
         # externally-authored file still gets a sensible name.
@@ -210,11 +268,25 @@ def from_markdown(text: str, *, fallback_slug: str = "") -> Skill:
     created = str(header.get("created_at") or "") or _now()
     updated = str(header.get("updated_at") or "") or created
 
+    description = str(header.get("description") or "").strip()[:_MAX_DESCRIPTION]
+    if not description:
+        # A skill with no description is invisible to description-based
+        # matching — ours and every other agent's — so never leave it empty.
+        description = summarise(title, body)
+
+    try:
+        used_count = max(0, int(header.get("used_count", 0)))
+    except (TypeError, ValueError):
+        used_count = 0
+
     skill = Skill(
         id=str(header.get("id") or uuid.uuid4()),
         slug=slug,
         title=title,
+        description=description,
         body=body,
+        used_count=used_count,
+        last_used_at=str(header.get("last_used_at")) if header.get("last_used_at") else None,
         tags=[str(t) for t in tags],
         source_agent=str(header.get("source_agent") or "external"),
         provenance=str(header.get("provenance") or ""),
@@ -235,9 +307,28 @@ def from_markdown(text: str, *, fallback_slug: str = "") -> Skill:
     return skill
 
 
-def filename_for(skill: Skill) -> str:
-    return f"{skill.slug}.md"
+# The standard's layout: one directory per skill, named for `name`, holding a
+# SKILL.md and any supporting files the skill references.
+SKILL_FILENAME = "SKILL.md"
 
 
-def slug_from_filename(name: str) -> str:
-    return slugify(re.sub(r"\.md$", "", name or "", flags=re.I))
+def path_for(skill: Skill) -> str:
+    """Relative path of a skill within the memory folder."""
+    return f"{skill.slug}/{SKILL_FILENAME}"
+
+
+def slug_from_path(path: str) -> str:
+    """Recover the skill name from either layout.
+
+    `deploy-checklist/SKILL.md` is the standard. `deploy-checklist.md` is the
+    flat layout this project used before adopting it, and files written by
+    hand often still look like that — both must resolve to the same skill so
+    adopting the standard does not orphan existing memory.
+    """
+    cleaned = (path or "").replace("\\", "/").strip("/")
+    parts = [p for p in cleaned.split("/") if p]
+    if not parts:
+        return slugify("")
+    if parts[-1].lower() == SKILL_FILENAME.lower() and len(parts) >= 2:
+        return slugify(parts[-2])
+    return slugify(re.sub(r"\.md$", "", parts[-1], flags=re.I))
