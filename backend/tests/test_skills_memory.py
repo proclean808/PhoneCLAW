@@ -14,7 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from skills import (  # noqa: E402
     Skill, checksum, from_markdown, to_markdown, slugify, slug_from_filename,
 )
-from memory_sync import LocalFolderRemote, sync_skills, DriveConfig  # noqa: E402
+from memory_sync import (  # noqa: E402
+    LocalFolderRemote, sync_skills, is_conflict_copy, resolve_memory_dir,
+)
 
 
 def run(coro):
@@ -202,19 +204,86 @@ class TestSyncEngine:
         assert any(a.slug == "good" for a in report.actions)
 
 
-class TestDriveConfig:
-    def test_reports_exactly_what_is_missing(self, monkeypatch):
-        for var in ("PF1_DRIVE_CLIENT_ID", "PF1_DRIVE_CLIENT_SECRET", "PF1_DRIVE_REFRESH_TOKEN"):
-            monkeypatch.delenv(var, raising=False)
-        cfg = DriveConfig.from_env()
-        assert cfg.configured is False
-        assert set(cfg.missing()) == {
-            "PF1_DRIVE_CLIENT_ID", "PF1_DRIVE_CLIENT_SECRET", "PF1_DRIVE_REFRESH_TOKEN"}
+class TestConflictCopyDetection:
+    @pytest.mark.parametrize("name", [
+        "deploy-checklist (1).md",
+        "deploy-checklist (12).md",
+        "notes (Bob's conflicted copy 2026-08-02).md",
+        "notes.sync-conflict-20260802-114500-ABCDEFG.md",
+        "notes (case-conflict).md",
+    ])
+    def test_recognises_replicator_conflict_copies(self, name):
+        assert is_conflict_copy(name) is True
 
-    def test_configured_when_all_present(self, monkeypatch):
-        monkeypatch.setenv("PF1_DRIVE_CLIENT_ID", "id")
-        monkeypatch.setenv("PF1_DRIVE_CLIENT_SECRET", "secret")
-        monkeypatch.setenv("PF1_DRIVE_REFRESH_TOKEN", "refresh")
-        cfg = DriveConfig.from_env()
-        assert cfg.configured is True
-        assert cfg.missing() == []
+    @pytest.mark.parametrize("name", [
+        "deploy-checklist.md",
+        "release-v2.md",
+        "notes-2026.md",
+        "my (favourite) recipe.md",   # parenthetical text is not a digit suffix
+    ])
+    def test_leaves_ordinary_filenames_alone(self, name):
+        assert is_conflict_copy(name) is False
+
+    def test_conflict_copies_are_excluded_and_reported(self, tmp_path):
+        good = make(slug="deploy-checklist", title="Deploy checklist")
+        (tmp_path / "deploy-checklist.md").write_text(to_markdown(good), encoding="utf-8")
+        # What Drive Desktop leaves behind when two devices edit at once.
+        (tmp_path / "deploy-checklist (1).md").write_text(
+            to_markdown(make(slug="deploy-checklist", title="Deploy checklist",
+                             body="a divergent edit")), encoding="utf-8")
+        remote = LocalFolderRemote(str(tmp_path))
+        report, persist = run(sync_skills(remote, [good]))
+        # The conflict copy must not become a skill under a mangled slug.
+        assert [a.slug for a in report.actions] == ["deploy-checklist"]
+        assert report.conflict_files == ["deploy-checklist (1).md"]
+        assert persist == []
+
+
+class TestAtomicWrites:
+    def test_no_temp_files_survive_a_write(self, tmp_path):
+        remote = LocalFolderRemote(str(tmp_path))
+        run(sync_skills(remote, [make()]))
+        leftovers = [p.name for p in tmp_path.iterdir() if p.name.startswith(".pf1-tmp-")]
+        assert leftovers == []
+        assert (tmp_path / "a-skill.md").exists()
+
+    def test_overwrite_replaces_content_completely(self, tmp_path):
+        remote = LocalFolderRemote(str(tmp_path))
+        long_one = make(body="x" * 500)
+        run(sync_skills(remote, [long_one]))
+        short = long_one.with_content(body="tiny")
+        run(sync_skills(remote, [short]))
+        text = (tmp_path / "a-skill.md").read_text()
+        # A non-atomic truncating write could leave the old tail behind.
+        assert "tiny" in text
+        assert "xxxxx" not in text
+
+    def test_dot_prefixed_files_are_ignored(self, tmp_path):
+        (tmp_path / ".DS_Store.md").write_text("junk", encoding="utf-8")
+        remote = LocalFolderRemote(str(tmp_path))
+        report, persist = run(sync_skills(remote, []))
+        assert report.actions == []
+        assert persist == []
+
+
+class TestMemoryDirResolution:
+    def test_explicit_env_wins(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("PF1_MEMORY_LOCAL_DIR", str(tmp_path / "chosen"))
+        assert resolve_memory_dir() == tmp_path / "chosen"
+
+    def test_defaults_to_local_data_dir_not_a_guessed_cloud_path(self, monkeypatch):
+        monkeypatch.delenv("PF1_MEMORY_LOCAL_DIR", raising=False)
+        # Memory that works offline beats memory that guessed at a cloud path.
+        assert resolve_memory_dir().parts[-2:] == ("data", "memory")
+
+
+class TestDeletionSafety:
+    def test_a_skill_missing_from_the_folder_is_re_created_not_deleted(self, tmp_path):
+        # A partially-synced folder must never be able to erase memory.
+        remote = LocalFolderRemote(str(tmp_path))
+        skill = make()
+        run(sync_skills(remote, [skill]))
+        (tmp_path / "a-skill.md").unlink()
+        report, persist = run(sync_skills(remote, [skill]))
+        assert [a.action for a in report.actions] == ["created_remote"]
+        assert (tmp_path / "a-skill.md").exists()

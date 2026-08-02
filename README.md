@@ -103,15 +103,44 @@ the same revision, the sync reports the conflict and modifies neither side.
 Pass `{"conflict_policy": "prefer_local"}` or `"prefer_remote"` when you have
 actually decided. `{"dry_run": true}` shows what would happen.
 
-Two backends:
+#### Where the folder lives
 
-- **Local folder** (default) — `PF1_MEMORY_LOCAL_DIR`. Point it at a directory
-  that Drive Desktop, Syncthing, or git already replicates and you get shared
-  memory with no OAuth at all.
-- **Google Drive** — `scripts/google-drive-auth.py` for the one-time consent,
-  then `PF1_MEMORY_REMOTE=gdrive`. Note the scope trade-off documented in that
-  script: cross-tool sync needs the broad `drive` scope, because the narrow
-  `drive.file` scope cannot see files other applications wrote.
+Set `PF1_MEMORY_LOCAL_DIR` to a directory something already replicates. There
+is no API client, no OAuth token, and no scope granting access to anything
+beyond that folder — the replicator is the transport and this code never talks
+to it.
+
+```
+macOS    ~/Library/CloudStorage/GoogleDrive-you@gmail.com/My Drive/PlatFormula Memory
+Windows  G:\My Drive\PlatFormula Memory
+S26      ~/storage/shared/PlatFormulaMemory   (see below)
+```
+
+`GET /api/memory/status` lists replicated folders it can find, so you don't
+have to hunt for the exact path. Nothing is auto-selected — silently writing
+memory into a folder you didn't choose would be worse than setting one
+variable.
+
+**On the phone, Drive Desktop is not an option** — it is a desktop product,
+and the Android Drive app does not replicate a folder to local storage.
+Use Syncthing, rclone, or FolderSync against a Termux path instead. The
+engine does not care which; it only sees a directory.
+
+#### Sharing a directory with a sync client
+
+A background replicator is writing to the same folder, which drives three
+behaviours:
+
+- **Writes are atomic** — temp file then rename, so the sync client never
+  uploads a half-written skill.
+- **Conflict copies are detected, never parsed.** Drive Desktop and Syncthing
+  don't merge; they leave a second file (`deploy-checklist (1).md`,
+  `...sync-conflict-20260802....md`). Parsing those would fork memory under a
+  mangled slug, so they are excluded from the sync and reported in
+  `conflict_files` for you to resolve.
+- **Nothing is ever deleted.** A skill missing from the folder is treated as
+  "not synced yet", never as a deletion — the two are indistinguishable from
+  here, and Drive has lost files before.
 
 ### Reasoning tiers
 
@@ -145,11 +174,11 @@ Verified by running it, not by assertion:
   but no real completion has been observed. The corresponding test skips with
   that reason rather than pretending. Run `scripts/run-llama-server.sh` with a
   GGUF model to exercise it.
-- *Google Drive specifically.* The sync engine is fully exercised against a
-  local folder, and the Drive client implements the same interface, but no
-  call has been made to Google's API — that needs OAuth credentials this
-  environment does not have. The local-folder remote is production-usable
-  today; Drive needs `scripts/google-drive-auth.py` run once.
+- *Sync against a real replicator.* The engine is fully exercised against a
+  plain directory, including atomic writes and conflict-copy handling, but it
+  has not been run with Drive Desktop or Syncthing actually watching the
+  folder. The failure modes it guards against are documented ones, not
+  observed ones.
 
 **Source-only:** the native Kotlin surfaces in `native-android-contracts/`
 (call screening, accessibility, foreground voice capture, Termux
@@ -196,14 +225,14 @@ control plane, and the gateway all sit on the same loopback interface.
 | `backend/server.py` | Control plane: capabilities, policy, plans, approvals, audit, personas |
 | `backend/store.py` | Pluggable document store (sqlite / mongo) |
 | `backend/skills.py` | Skills memory model + Markdown/front-matter interop format |
-| `backend/memory_sync.py` | Sync engine, local-folder and Google Drive remotes |
+| `backend/memory_sync.py` | Sync engine over a replicated folder (atomic writes, conflict-copy detection) |
 | `frontend/src/memory.ts` | Selects which skills go in front of the model |
 | `termux-gateway-reference/gateway.py` | The gateway that runs in Termux — auth, allowlist, arg validation, nonce replay protection, postconditions |
 | `frontend/app/(tabs)/avatar.tsx` | Assistant screen |
 | `frontend/src/components/Avatar.tsx` | Avatar state instrument |
 | `frontend/src/planner.ts` | Plan → policy → per-step execution → audit |
 | `native-android-contracts/` | Kotlin sources + Expo config plugin (not compiled) |
-| `scripts/` | `dev-up.sh`, `run-llama-server.sh`, `google-drive-auth.py` |
+| `scripts/` | `dev-up.sh`, `run-llama-server.sh` |
 
 ## Running on the S26
 

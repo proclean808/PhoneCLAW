@@ -170,11 +170,14 @@ export interface MemoryStatus {
   skills_total: number;
   skills_active: number;
   revisions: number;
-  drive_configured: boolean;
-  drive_missing: string[];
-  drive_folder: string;
-  default_remote: string;
-  local_dir: string;
+  memory_dir: string;
+  memory_dir_exists: boolean;
+  files: number;
+  /** Conflict copies left by the sync client; these need a human. */
+  conflict_files: string[];
+  /** Replicated folders detected on this machine — advisory only. */
+  detected_sync_roots: string[];
+  configured: boolean;
   at: string;
 }
 
@@ -191,6 +194,7 @@ export interface SyncReport {
   dry_run: boolean;
   summary: string;
   conflicts: number;
+  conflict_files: string[];
   errors: string[];
   actions: SyncAction[];
 }
@@ -282,7 +286,7 @@ export const api = {
 
   memoryStatus: () => request<MemoryStatus>("/memory/status"),
   syncMemory: (input?: {
-    remote?: string;
+    directory?: string;
     conflict_policy?: "manual" | "prefer_local" | "prefer_remote";
     dry_run?: boolean;
   }) => request<SyncReport>("/memory/sync", {

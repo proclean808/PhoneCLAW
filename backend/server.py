@@ -750,59 +750,58 @@ async def list_skill_revisions(ref: str):
 # --- memory sync ---
 
 class SyncRequest(BaseModel):
-    remote: str = ""          # "" → configured default, "gdrive", "local"
+    # An explicit folder for this run; empty uses PF1_MEMORY_LOCAL_DIR.
+    directory: str = ""
     conflict_policy: Literal["manual", "prefer_local", "prefer_remote"] = "manual"
     dry_run: bool = False
 
 
 @api.get("/memory/status")
 async def memory_status():
-    drive = memory_sync.DriveConfig.from_env()
+    memory_dir = memory_sync.resolve_memory_dir()
     skills = await _load_skills(include_archived=True)
+    files = sorted(p.name for p in memory_dir.glob("*.md")) if memory_dir.is_dir() else []
     return {
         "skills_total": len(skills),
         "skills_active": len([s for s in skills if s.status == "active"]),
         "revisions": await db.skill_revisions.count_documents({}),
-        "drive_configured": drive.configured,
-        "drive_missing": drive.missing(),
-        "drive_folder": drive.folder_name,
-        "default_remote": "gdrive" if drive.configured else "local",
-        "local_dir": os.environ.get(
-            "PF1_MEMORY_LOCAL_DIR", str(ROOT_DIR / "data" / "memory")),
+        "memory_dir": str(memory_dir),
+        "memory_dir_exists": memory_dir.is_dir(),
+        "files": len(files),
+        # Left behind by the replicator when two devices edited the same
+        # skill; they need a human, so they are surfaced rather than parsed.
+        "conflict_files": [f for f in files if memory_sync.is_conflict_copy(f)],
+        # Advisory only — nothing is auto-selected.
+        "detected_sync_roots": memory_sync.detect_sync_roots(),
+        "configured": bool(os.environ.get("PF1_MEMORY_LOCAL_DIR", "").strip()),
         "at": _now(),
     }
 
 
 @api.post("/memory/sync")
 async def sync_memory(req: SyncRequest):
-    remote = memory_sync.build_remote(req.remote)
+    remote = memory_sync.build_remote(req.directory)
     local = await _load_skills(include_archived=True)
-    try:
-        report, to_persist = await memory_sync.sync_skills(
-            remote, local,
-            conflict_policy=req.conflict_policy,
-            dry_run=req.dry_run,
-        )
-    except memory_sync.DriveAuthError as e:
-        # Configuration problems are the caller's to fix, and must not be
-        # mistaken for "sync ran and found nothing".
-        raise HTTPException(400, str(e))
-    finally:
-        closer = getattr(remote, "aclose", None)
-        if closer:
-            await closer()
+    report, to_persist = await memory_sync.sync_skills(
+        remote, local,
+        conflict_policy=req.conflict_policy,
+        dry_run=req.dry_run,
+    )
 
     if not req.dry_run:
         for skill in to_persist:
             await _save_skill(skill)
             await _snapshot(skill)
 
+    unresolved = report.conflicts or report.conflict_files
     await db.audit.insert_one(AuditRecord(
         kind="system",
-        verdict="success" if not report.conflicts and not report.errors
+        verdict="success" if not unresolved and not report.errors
                 else "partial" if not report.errors else "failed",
         summary=f"Memory sync against {report.remote}: {report.summary()}"
-                + (f" · {len(report.conflicts)} conflict(s)" if report.conflicts else ""),
+                + (f" · {len(report.conflicts)} conflict(s)" if report.conflicts else "")
+                + (f" · {len(report.conflict_files)} replicator conflict file(s)"
+                   if report.conflict_files else ""),
         args=report.to_dict(),
         tags=["memory", "sync"],
         completed_at=_now(),
