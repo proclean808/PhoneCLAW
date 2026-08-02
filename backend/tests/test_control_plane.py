@@ -15,10 +15,30 @@ BASE = os.environ["EXPO_PUBLIC_BACKEND_URL"].rstrip("/")
 API = f"{BASE}/api"
 
 
+def _control_token() -> str:
+    """The owner token the running control plane expects.
+
+    Generated on first boot and persisted, so tests read it the same way the
+    owner does rather than hardcoding a secret.
+    """
+    import os as _os
+    from pathlib import Path as _Path
+    env = _os.environ.get("PF1_CONTROL_TOKEN", "").strip()
+    if env:
+        return env
+    f = _Path(__file__).resolve().parents[1] / "data" / "control.token"
+    return f.read_text().strip() if f.is_file() else ""
+
+
+CONTROL_TOKEN = _control_token()
+AUTH = {"Authorization": f"Bearer {CONTROL_TOKEN}"} if CONTROL_TOKEN else {}
+
+
+
 @pytest.fixture(scope="module")
 def s():
     ses = requests.Session()
-    ses.headers.update({"Content-Type": "application/json"})
+    ses.headers.update({"Content-Type": "application/json", **AUTH})
     return ses
 
 
@@ -219,3 +239,36 @@ class TestPersonas:
         labels = {p["label"] for p in ps}
         assert {"Owner", "Known contact", "Unknown"}.issubset(labels)
         assert len(ps) >= 3
+
+
+class TestOwnerAuth:
+    """CORS keeps hostile web pages out, but anything else on the device can
+    reach this port directly. Releasing a held approval must require proof of
+    ownership, or the approval gate means nothing."""
+
+    def test_audit_trail_requires_the_owner_token(self):
+        r = requests.get(f"{API}/audit?limit=1", timeout=10)
+        assert r.status_code == 401, f"audit was readable without auth: {r.text[:200]}"
+
+    def test_resolving_an_approval_requires_the_owner_token(self):
+        r = requests.post(f"{API}/approvals/any-id",
+                          json={"resolution": "approved"}, timeout=10)
+        assert r.status_code == 401, f"approval was resolvable without auth: {r.text[:200]}"
+
+    def test_a_wrong_token_is_rejected(self):
+        r = requests.get(f"{API}/audit?limit=1",
+                         headers={"Authorization": "Bearer not-the-token"}, timeout=10)
+        assert r.status_code == 401
+
+    def test_the_right_token_is_accepted(self, s):
+        assert requests.get(f"{API}/audit?limit=1", headers=AUTH, timeout=10).status_code == 200
+
+    def test_liveness_stays_open_so_setup_can_proceed(self):
+        # The app must be able to show "control plane up" before the owner has
+        # pasted the token, or setup is a chicken-and-egg problem.
+        assert requests.get(f"{API}/health", timeout=10).status_code == 200
+        assert requests.get(f"{API}/status/control-plane", timeout=10).status_code == 200
+
+    def test_skills_require_the_owner_token(self):
+        r = requests.get(f"{API}/skills", timeout=10)
+        assert r.status_code == 401

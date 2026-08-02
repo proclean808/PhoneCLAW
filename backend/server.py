@@ -975,6 +975,88 @@ async def control_plane_status():
     )
 
 # ---------------------------------------------------------------------------
+# Owner authentication
+# ---------------------------------------------------------------------------
+# CORS keeps hostile *web pages* out, but it is not a boundary against
+# anything else on the device: another app, or any process in Termux, can
+# reach 127.0.0.1:8001 directly and resolve a held approval or read the whole
+# audit trail. The approval gate only means something if releasing a step
+# requires proof you are the owner.
+#
+# The token is generated on first boot and persisted, so the owner pastes it
+# once. `PF1_CONTROL_TOKEN` overrides for a managed deployment.
+
+import hmac
+import hashlib
+import secrets
+
+# Open endpoints, deliberately minimal:
+#   /api/health          — liveness, must answer before anything is configured
+#   /api/status/...      — lets the app show "control plane up" during setup,
+#                          before the owner has pasted the token
+PUBLIC_PATHS = {"/api/health", "/api/status/control-plane"}
+
+# The proxies carry the *gateway's* bearer token in the Authorization header
+# and forward it verbatim; demanding the control token in that same header
+# would break the contract. Exempting them costs nothing: the gateway enforces
+# its own token, so relaying through here needs a credential an attacker could
+# equally have used against the gateway directly.
+PUBLIC_PREFIXES = ("/api/gateway/", "/api/llama/")
+
+
+def _load_control_token() -> str:
+    configured = os.environ.get("PF1_CONTROL_TOKEN", "").strip()
+    if configured:
+        return configured
+    token_file = ROOT_DIR / "data" / "control.token"
+    if token_file.is_file():
+        stored = token_file.read_text().strip()
+        if stored:
+            return stored
+    token = secrets.token_hex(16)
+    token_file.parent.mkdir(parents=True, exist_ok=True)
+    token_file.write_text(token)
+    try:
+        token_file.chmod(0o600)
+    except OSError:
+        pass  # best effort; some Android filesystems ignore chmod
+    return token
+
+
+CONTROL_TOKEN = _load_control_token()
+_CONTROL_TOKEN_DIGEST = hashlib.sha256(CONTROL_TOKEN.encode()).digest()
+# Off only for a deployment that has its own auth in front. Never a default.
+AUTH_DISABLED = os.environ.get("PF1_DISABLE_AUTH", "").strip().lower() in ("1", "true", "yes")
+
+
+def _token_ok(presented: str) -> bool:
+    digest = hashlib.sha256(presented.encode()).digest()
+    # Constant-time: a timing oracle on the owner token would undermine the
+    # whole approval gate.
+    return hmac.compare_digest(digest, _CONTROL_TOKEN_DIGEST)
+
+
+@app.middleware("http")
+async def require_owner_token(request: Request, call_next):
+    path = request.url.path
+    if (AUTH_DISABLED
+            or not path.startswith("/api")
+            or path in PUBLIC_PATHS
+            or path.startswith(PUBLIC_PREFIXES)
+            or request.method == "OPTIONS"):   # CORS preflight carries no auth
+        return await call_next(request)
+
+    header = request.headers.get("authorization", "")
+    presented = header[7:] if header.lower().startswith("bearer ") else ""
+    if not presented or not _token_ok(presented):
+        return Response(
+            content='{"detail":"control-plane auth required — set the owner token in Settings"}',
+            status_code=401, media_type="application/json",
+        )
+    return await call_next(request)
+
+
+# ---------------------------------------------------------------------------
 # App wiring
 # ---------------------------------------------------------------------------
 
@@ -1012,6 +1094,12 @@ app.add_middleware(
 @app.on_event("startup")
 async def _startup():
     await seed()
+    if AUTH_DISABLED:
+        log.warning("PF1_DISABLE_AUTH is set — the control plane is unauthenticated. "
+                    "Anything that can reach this port can resolve approvals.")
+    else:
+        log.info("control-plane owner token: %s (paste into Settings → Control plane)",
+                 CONTROL_TOKEN)
 
 @app.on_event("shutdown")
 async def _shutdown():

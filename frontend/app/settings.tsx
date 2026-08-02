@@ -17,6 +17,7 @@ import { useRouter } from "expo-router";
 import { palette, radii, spacing, type } from "@/src/theme";
 import { StatusChip } from "@/src/components/StatusChip";
 import { config } from "@/src/state/config";
+import { resetControlTokenCache } from "@/src/api/client";
 import { healthCheck } from "@/src/api/llamaClient";
 
 const BACKEND = process.env.EXPO_PUBLIC_BACKEND_URL || "";
@@ -25,6 +26,7 @@ export default function Settings() {
   const router = useRouter();
   const [gwUrl, setGwUrl] = useState("");
   const [gwToken, setGwToken] = useState("");
+  const [controlToken, setControlToken] = useState("");
   const [llamaUrl, setLlamaUrl] = useState("");
   const [llamaModel, setLlamaModel] = useState("");
   const [llamaHealth, setLlamaHealth] = useState<{ ok: boolean; detail: string } | null>(null);
@@ -34,9 +36,11 @@ export default function Settings() {
     (async () => {
       const g = await config.getGateway();
       const t = await config.getGatewayToken();
+      const ct = await config.getControlToken();
       const l = await config.getLlama();
       setGwUrl(g.url);
       setGwToken(t);
+      setControlToken(ct);
       setLlamaUrl(l.url);
       setLlamaModel(l.model ?? "");
     })();
@@ -45,6 +49,10 @@ export default function Settings() {
   const save = async () => {
     await config.setGateway({ url: gwUrl.trim() });
     await config.setGatewayToken(gwToken.trim());
+    await config.setControlToken(controlToken.trim());
+    // The client caches the token; without this the app keeps sending the old
+    // one until reload and every call 401s.
+    resetControlTokenCache();
     await config.setLlama({ url: llamaUrl.trim(), model: llamaModel.trim() || undefined });
     setSaved(true);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -85,6 +93,27 @@ export default function Settings() {
             <Text style={styles.h1}>SETTINGS</Text>
             <Text style={styles.sub}>All values are stored locally on device.</Text>
           </View>
+
+          <Section title="CONTROL PLANE">
+            <Label>Owner token</Label>
+            <TextInput
+              value={controlToken}
+              onChangeText={setControlToken}
+              placeholder="Printed by dev-up.sh, or backend/data/control.token"
+              placeholderTextColor={palette.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry
+              style={styles.input}
+              testID="settings-control-token"
+            />
+            <Text style={styles.note}>
+              Gates approvals and the audit trail. Without it the control plane
+              answers only liveness and status. Anything that can reach the
+              port — another app, any process in Termux — needs this to release
+              a held step.
+            </Text>
+          </Section>
 
           <Section title="TERMUX GATEWAY">
             <Label>URL</Label>
@@ -224,6 +253,10 @@ const styles = StyleSheet.create({
   },
   h1: { color: palette.textPrimary, fontFamily: type.mono, fontSize: 20, letterSpacing: 2.5, fontWeight: "700" },
   sub: { color: palette.textSecondary, fontFamily: type.sans, marginTop: spacing(1) },
+  note: {
+    color: palette.textMuted, fontFamily: type.mono, fontSize: 10,
+    lineHeight: 15, marginTop: spacing(2),
+  },
   section: {
     marginHorizontal: spacing(4),
     marginBottom: spacing(3),

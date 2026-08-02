@@ -22,6 +22,26 @@ BASE = os.environ["EXPO_PUBLIC_BACKEND_URL"].rstrip("/")
 API = f"{BASE}/api"
 
 
+def _control_token() -> str:
+    """The owner token the running control plane expects.
+
+    Generated on first boot and persisted, so tests read it the same way the
+    owner does rather than hardcoding a secret.
+    """
+    import os as _os
+    from pathlib import Path as _Path
+    env = _os.environ.get("PF1_CONTROL_TOKEN", "").strip()
+    if env:
+        return env
+    f = _Path(__file__).resolve().parents[1] / "data" / "control.token"
+    return f.read_text().strip() if f.is_file() else ""
+
+
+CONTROL_TOKEN = _control_token()
+AUTH = {"Authorization": f"Bearer {CONTROL_TOKEN}"} if CONTROL_TOKEN else {}
+
+
+
 def _gateway_token() -> str:
     """Resolve the token the running gateway actually accepts.
 
@@ -47,7 +67,7 @@ TOKEN = _gateway_token()
 @pytest.fixture(scope="module")
 def s():
     ses = requests.Session()
-    ses.headers.update({"Content-Type": "application/json"})
+    ses.headers.update({"Content-Type": "application/json", **AUTH})
     return ses
 
 

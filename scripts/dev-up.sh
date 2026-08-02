@@ -137,8 +137,13 @@ for i in $(seq 1 40); do
     echo "  control plane : http://127.0.0.1:$BACKEND_PORT/api"
     echo "  gateway       : http://127.0.0.1:$GATEWAY_PORT"
     echo "  gateway token : $PF1_GATEWAY_TOKEN"
+    if [[ -f "$ROOT/backend/data/control.token" ]]; then
+      echo "  owner token   : $(cat "$ROOT/backend/data/control.token")"
+    fi
     echo
-    echo "Paste that token into the app: Settings → Gateway → bearer token."
+    echo "Paste both into the app's Settings:"
+    echo "  Control plane → owner token   (gates approvals and the audit trail)"
+    echo "  Termux gateway → bearer token (authorises command execution)"
     echo "Logs: $RUN_DIR/backend.log, $RUN_DIR/gateway.log"
     exit 0
   fi

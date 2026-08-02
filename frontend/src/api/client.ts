@@ -11,16 +11,36 @@ if (!BASE) {
 
 type Json = Record<string, unknown> | unknown[];
 
+// The control plane requires the owner token on everything except liveness
+// and status. Cached because it is read from the secure keystore on every
+// request otherwise, and the assistant issues several per command.
+let cachedControlToken: string | null = null;
+
+export function resetControlTokenCache() {
+  cachedControlToken = null;
+}
+
+async function controlToken(): Promise<string> {
+  if (cachedControlToken !== null) return cachedControlToken;
+  // Imported lazily: config reads from storage, and pulling it in at module
+  // scope drags the native keystore into contexts that only want the types.
+  const { config } = await import("@/src/state/config");
+  cachedControlToken = await config.getControlToken().catch(() => "");
+  return cachedControlToken;
+}
+
 async function request<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
   const url = `${BASE}/api${path}`;
+  const token = await controlToken();
   const res = await fetch(url, {
     ...init,
     headers: {
       "content-type": "application/json",
       accept: "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
   });

@@ -9,6 +9,7 @@ const KEY_PERSONA = "pf1.activePersona";
 const KEY_LISTENING = "pf1.listening";
 const KEY_TIER = "pf1.tier";
 const KEY_GATEWAY_TOKEN_SECURE = "pf1.gateway.token";
+const KEY_CONTROL_TOKEN_SECURE = "pf1.control.token";
 
 export interface GatewaySettings {
   url: string;
@@ -35,6 +36,15 @@ export const config = {
   },
   async setGatewayToken(token: string) {
     await storage.secureSet(KEY_GATEWAY_TOKEN_SECURE, token);
+  },
+
+  /** Owner token for the control plane itself — gates approvals and audit. */
+  async getControlToken(): Promise<string> {
+    const t = await storage.secureGet<string>(KEY_CONTROL_TOKEN_SECURE, "");
+    return t ?? "";
+  },
+  async setControlToken(token: string) {
+    await storage.secureSet(KEY_CONTROL_TOKEN_SECURE, token);
   },
 
   async getLlama(): Promise<LlamaSettings> {

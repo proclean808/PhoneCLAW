@@ -24,8 +24,20 @@ cp frontend/env.example frontend/.env      # point it at the control plane
 cd frontend && yarn install && yarn web
 ```
 
-Open the app, go to **Settings → Gateway**, paste the token `dev-up.sh`
-printed, and set the gateway URL. The Assistant tab is the landing screen.
+`dev-up.sh` prints two tokens; paste both into **Settings**:
+
+| Token | Where | What it gates |
+| --- | --- | --- |
+| owner token | Control plane | Approvals and the audit trail |
+| gateway token | Termux gateway | Command execution |
+
+They are separate on purpose. Loopback is not a security boundary: another
+app, or any process in Termux, can reach the control plane directly, and
+releasing a held approval has to require proof you are the owner. Only
+`/api/health` and `/api/status/control-plane` answer without it, so the app
+can show the service is up before you have finished setup.
+
+The Assistant tab is the landing screen.
 
 `./scripts/dev-up.sh --stop` shuts both services down.
 
@@ -165,7 +177,7 @@ Verified by running it, not by assertion:
 - Skills memory round-trips through a shared folder: a file written by
   another agent is picked up and attributed to it, a hand-edit to a file body
   advances the revision and pulls in, and identical content syncs as a no-op.
-- 81 backend tests pass (`.venv/bin/python -m pytest backend/tests/`).
+- 119 backend tests pass (`.venv/bin/python -m pytest backend/tests/`).
 
 **Not verified here:**
 
