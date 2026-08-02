@@ -18,6 +18,7 @@ import { api, Capability, Plan, PolicyEvaluation, ExecutionEvidence } from "@/sr
 import { callGateway, ExecutionOutcome } from "@/src/api/termuxGateway";
 import { planWithLlama, LlamaConfig, LlamaPlanResponse } from "@/src/api/llamaClient";
 import { selectRelevantSkills, renderMemoryBlock, SelectedMemory } from "@/src/memory";
+import { isMemoryCapability, executeMemoryStep, markSkillsUsed } from "@/src/memoryActions";
 import { config } from "@/src/state/config";
 
 export interface RunResult {
@@ -39,6 +40,8 @@ export interface RunResult {
   }[];
   verdict: "success" | "partial" | "failed" | "denied" | "pending";
   message: string;
+  /** Slugs of the skills that informed this plan, reinforced on success. */
+  memorySlugs?: string[];
 }
 
 function briefCaps(caps: Capability[]) {
@@ -121,25 +124,28 @@ export async function planFromTranscript(transcript: string) {
         steps: r.steps,
         intent_override: r.intent,
       });
-      return { plan, reasoning_source: "llama_local" as const, reasoning_reason: undefined, reasoning_audit_id };
+      return { plan, reasoning_source: "llama_local" as const, reasoning_reason: undefined,
+               reasoning_audit_id, memorySlugs: selected.skills.map((s) => s.slug) };
     }
     try {
       const plan = await api.createPlan({ transcript, reasoning_source: "rule_based" });
       return { plan, reasoning_source: "rule_based" as const,
                reasoning_reason: r.reason || "local reasoning returned no usable steps",
-               reasoning_audit_id };
+               reasoning_audit_id, memorySlugs: [] as string[] };
     } catch (e: any) {
       return { plan: undefined, reasoning_source: "rule_based" as const,
                reasoning_reason: `${r.reason || "llama unavailable"} · rule-based: ${e.message}`,
-               reasoning_audit_id };
+               reasoning_audit_id, memorySlugs: [] as string[] };
     }
   }
 
   try {
     const plan = await api.createPlan({ transcript, reasoning_source: "rule_based" });
-    return { plan, reasoning_source: "rule_based" as const, reasoning_reason: undefined };
+    return { plan, reasoning_source: "rule_based" as const, reasoning_reason: undefined,
+             memorySlugs: [] as string[] };
   } catch (e: any) {
-    return { plan: undefined, reasoning_source: "rule_based" as const, reasoning_reason: e.message };
+    return { plan: undefined, reasoning_source: "rule_based" as const, reasoning_reason: e.message,
+             memorySlugs: [] as string[] };
   }
 }
 
@@ -159,7 +165,7 @@ function toEvidence(outcome: ExecutionOutcome): ExecutionEvidence {
   return base;
 }
 
-export async function executePlan(plan: Plan): Promise<RunResult> {
+export async function executePlan(plan: Plan, memorySlugs: string[] = []): Promise<RunResult> {
   const evaluation = await api.evaluate(plan);
   const stepOutcomes: RunResult["stepOutcomes"] = [];
 
@@ -233,10 +239,11 @@ export async function executePlan(plan: Plan): Promise<RunResult> {
     };
   }
 
-  return await runApprovedPlan(plan, evaluation);
+  return await runApprovedPlan(plan, evaluation, memorySlugs);
 }
 
-export async function runApprovedPlan(plan: Plan, evaluation: PolicyEvaluation): Promise<RunResult> {
+export async function runApprovedPlan(plan: Plan, evaluation: PolicyEvaluation,
+                                      memorySlugs: string[] = []): Promise<RunResult> {
   const caps = await api.listCapabilities();
   const capById = new Map(caps.map((c) => [c.id, c]));
   const gw = await config.getGateway();
@@ -258,6 +265,30 @@ export async function runApprovedPlan(plan: Plan, evaluation: PolicyEvaluation):
       stepOutcomes.push({ step_index: i, capability_id: step.capability_id, audit_id: audit.id,
                           verdict: "failed", message: msg });
       overall = "failed"; firstFailIdx = i; break;
+    }
+
+    // Memory capabilities write to the skills store, not to a shell, so they
+    // never touch the gateway. They still go through planning, policy and
+    // audit like anything else — the execution substrate is the only thing
+    // that differs.
+    if (isMemoryCapability(cap.id)) {
+      const mem = await executeMemoryStep(cap.id, step.args);
+      const audit = await api.createAudit({
+        kind: "execution",
+        plan_id: plan.id,
+        capability_id: cap.id,
+        args: step.args,
+        verdict: mem.verdict,
+        summary: `[${i + 1}/${plan.steps.length}] ${cap.label}: ${mem.message}`,
+        tags: ["memory", cap.id, `step-${i}`],
+        completed_at: new Date().toISOString(),
+      });
+      stepOutcomes.push({
+        step_index: i, capability_id: cap.id, audit_id: audit.id,
+        verdict: mem.verdict, message: mem.message,
+      });
+      if (mem.verdict === "failed") { overall = "failed"; firstFailIdx = i; break; }
+      continue;
     }
 
     const outcome = await callGateway({ url: gw.url, authToken: token }, cap, step.args, step.cwd);
@@ -305,11 +336,18 @@ export async function runApprovedPlan(plan: Plan, evaluation: PolicyEvaluation):
       ? `Completed with warnings across ${plan.steps.length} step(s).`
       : `Halted at step ${firstFailIdx + 1}/${plan.steps.length}.`;
 
+  // Reinforce only on a clean run. Counting a skill as "used" when the plan it
+  // shaped failed would teach the ranking exactly the wrong lesson.
+  if (overall === "success" && memorySlugs.length > 0) {
+    await markSkillsUsed(memorySlugs);
+  }
+
   return {
     transcript: plan.transcript,
     reasoning_source: plan.reasoning_source as any,
     plan, evaluation, stepOutcomes,
     verdict: overall,
     message,
+    memorySlugs,
   };
 }

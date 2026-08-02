@@ -142,7 +142,7 @@ export default function AvatarScreen() {
 
       setState("acting");
       setDetail(`${planned.plan.steps.length} step${planned.plan.steps.length === 1 ? "" : "s"}`);
-      const outcome = await executePlan(planned.plan);
+      const outcome = await executePlan(planned.plan, planned.memorySlugs ?? []);
       if (planned.reasoning_reason) outcome.reasoning_reason = planned.reasoning_reason;
       if (planned.reasoning_audit_id) outcome.reasoning_audit_id = planned.reasoning_audit_id;
       if (!mounted.current) return;
@@ -189,7 +189,10 @@ export default function AvatarScreen() {
       }
       setState("acting");
       setDetail("owner approved");
-      const ran = await runApprovedPlan(result.plan, result.evaluation);
+      // Carry the memory selection across the approval hold, so skills that
+      // shaped a plan the owner approved still get reinforced.
+      const ran = await runApprovedPlan(result.plan, result.evaluation,
+                                        result.memorySlugs ?? []);
       if (!mounted.current) return;
       setResult(ran);
       setDetail("");
@@ -457,6 +460,13 @@ function spokenSummary(r: RunResult): string {
   if (r.verdict === "success" && stdout) {
     const oneLine = stdout.split("\n")[0].slice(0, 180);
     return r.stepOutcomes.length === 1 ? oneLine : `${r.message} ${oneLine}`;
+  }
+  // Steps with no stdout — memory writes especially — carry their result in
+  // the step message. "Completed 1 step(s)" tells the owner nothing about
+  // what was actually remembered.
+  if (r.verdict === "success" && r.stepOutcomes.length === 1) {
+    const only = r.stepOutcomes[0];
+    if (only.message && only.message !== "Done.") return only.message;
   }
   return r.message;
 }

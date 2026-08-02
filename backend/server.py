@@ -265,6 +265,32 @@ SEED_CAPABILITIES: List[Capability] = [
         health_check={"kind": "which", "target": "socat"},
         tags=["write", "net", "risk"],
     ),
+    # Memory capabilities are executed by the control plane, not the Termux
+    # gateway — they write to the skills store, not to a shell. They are the
+    # mechanism by which memory actually evolves: without them every skill has
+    # to be authored by hand through the API and the assistant never learns
+    # anything from being told.
+    Capability(
+        id="memory.remember",
+        label="Remember this",
+        description="Record a durable fact or preference in the skills memory.",
+        executable="control-plane",
+        args=[ArgSchema(name="content", type="string", description="What to remember"),
+              ArgSchema(name="title", type="string", required=False,
+                        description="Optional name for the memory")],
+        verifications=[],
+        tags=["memory", "write", "local"],
+    ),
+    Capability(
+        id="memory.forget",
+        label="Forget this",
+        description="Archive a skill so it stops informing plans. Reversible — "
+                    "archived skills keep their history.",
+        executable="control-plane",
+        args=[ArgSchema(name="name", type="string", description="Which memory to archive")],
+        verifications=[],
+        tags=["memory", "write", "local"],
+    ),
     Capability(
         id="reasoning.plan",
         label="Local reasoning",
@@ -294,6 +320,13 @@ SEED_POLICY: List[PolicyRule] = [
                reason="Health checks are read-only.", priority=100),
     PolicyRule(id="pol-allow-reasoning", match_capability="reasoning.*", effect="allow",
                reason="Local reasoning stays on-device.", priority=100),
+    # Remembering is allowed without a prompt: an assistant you must approve
+    # every time it learns something will simply never learn anything. The
+    # write is confined to the skills store, is versioned, and archiving is
+    # reversible — so the blast radius is memory, not the device.
+    PolicyRule(id="pol-allow-memory", match_capability="memory.*", effect="allow",
+               reason="Memory writes stay in the skills store and are versioned.",
+               priority=100),
 ]
 
 SEED_PERSONAS: List[Persona] = [
@@ -360,6 +393,17 @@ def _unquote(s: str) -> str:
     return s
 
 INTENT_PATTERNS = [
+    # Memory patterns come FIRST and deliberately so. "remember to read the
+    # config file" is an instruction to record something, not to read a file —
+    # if fs.read matched first the assistant would run the command instead of
+    # learning the preference.
+    (re.compile(r"^\s*(?:please\s+)?remember(?:\s+that|\s+to)?\s+(?P<content>.+)$", re.I),
+     "memory.remember", lambda m: {"content": _unquote(m.group("content"))}),
+    (re.compile(r"^\s*(?:from now on|going forward|always|note that)\s*[,:]?\s*(?P<content>.+)$", re.I),
+     "memory.remember", lambda m: {"content": _unquote(m.group("content"))}),
+    (re.compile(r"^\s*forget\s+(?:about\s+)?(?:the\s+)?(?P<name>.+)$", re.I),
+     "memory.forget", lambda m: {"name": _unquote(m.group("name"))}),
+
     (re.compile(r"\b(list|show|ls)\b.*\b(files?|dir(ectory)?)\b(?:\s+(?:in|at)\s+(?P<path>\S+))?", re.I),
      "fs.list", lambda m: {"path": m.group("path") or "."}),
     (re.compile(r"\b(read|cat|open)\s+(file\s+)?(?P<path>\S+)", re.I),
@@ -741,6 +785,23 @@ async def delete_skill(ref: str, hard: bool = False):
     archived = current.with_content(status="archived")
     await _save_skill(archived)
     return {"ok": True, "archived": current.id, "mode": "archive"}
+
+
+@api.post("/skills/{ref}/used", response_model=Skill)
+async def mark_skill_used(ref: str):
+    """Record that this skill informed a plan that succeeded.
+
+    Deliberately not a content edit: it must not bump the revision or touch
+    the checksum, or every use would look like an edit to the sync engine and
+    two devices reading the same memory would fight over it.
+    """
+    current = await _find_skill(ref)
+    if not current:
+        raise HTTPException(404, "Skill not found")
+    current.used_count += 1
+    current.last_used_at = _now()
+    await _save_skill(current)
+    return current
 
 
 @api.get("/skills/{ref}/revisions", response_model=List[SkillRevision])

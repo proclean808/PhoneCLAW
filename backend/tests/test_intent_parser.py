@@ -74,3 +74,34 @@ class TestOtherIntents:
 
     def test_unparseable_returns_none(self):
         assert rule_based_intent("what is the meaning of life") is None
+
+
+class TestMemoryIntents:
+    """Memory patterns must win over command patterns. "remember to read the
+    config" is a thing to learn, not a file to open."""
+
+    def test_remember_beats_read(self):
+        step = rule_based_intent("remember to read the config file before deploying")
+        assert step.capability_id == "memory.remember"
+        assert "config file" in step.args["content"]
+
+    def test_remember_that(self):
+        step = rule_based_intent("remember that the staging box is flaky on Mondays")
+        assert step.capability_id == "memory.remember"
+        assert step.args["content"] == "the staging box is flaky on Mondays"
+
+    def test_from_now_on(self):
+        step = rule_based_intent("from now on, always run the tests before pushing")
+        assert step.capability_id == "memory.remember"
+        assert "run the tests" in step.args["content"]
+
+    def test_forget(self):
+        step = rule_based_intent("forget about the old deploy checklist")
+        assert step.capability_id == "memory.forget"
+        assert step.args["name"] == "old deploy checklist"
+
+    def test_ordinary_commands_still_win_when_no_memory_verb(self):
+        # The memory patterns are anchored, so a mid-sentence "remember" in a
+        # normal command must not hijack it.
+        assert rule_based_intent("show me uptime").capability_id == "proc.uptime"
+        assert rule_based_intent("list files in ~/workspace").capability_id == "fs.list"

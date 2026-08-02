@@ -79,7 +79,7 @@ export default function Console() {
         }).catch(() => {});
         return;
       }
-      const outcome = await executePlan(step1.plan);
+      const outcome = await executePlan(step1.plan, step1.memorySlugs ?? []);
       if (step1.reasoning_reason) outcome.reasoning_reason = step1.reasoning_reason;
       if (step1.reasoning_audit_id) outcome.reasoning_audit_id = step1.reasoning_audit_id;
       setResult(outcome);

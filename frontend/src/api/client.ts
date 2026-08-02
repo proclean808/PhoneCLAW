@@ -289,6 +289,9 @@ export const api = {
     status?: "active" | "archived"; source_agent?: string; provenance?: string;
   }) => request<Skill>(`/skills/${ref}`, { method: "PATCH", body: JSON.stringify(input) }),
 
+  markSkillUsed: (ref: string) =>
+    request<Skill>(`/skills/${ref}/used`, { method: "POST" }),
+
   memoryStatus: () => request<MemoryStatus>("/memory/status"),
   syncMemory: (input?: {
     directory?: string;
