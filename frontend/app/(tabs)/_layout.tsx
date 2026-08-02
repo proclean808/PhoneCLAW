@@ -1,6 +1,7 @@
 // Tab shell — bottom-nav using expo-router.
-// Four surfaces: Timeline · Console · Capabilities · Policy. Settings lives
-// as a header action from any tab (see individual screens' header).
+// Assistant is first and is where the app lands: it is the surface the owner
+// speaks to. The rest are the accountability surfaces behind it —
+// Timeline · Console · Capabilities · Policy · Settings.
 
 import React from "react";
 import { Tabs } from "expo-router";
@@ -34,6 +35,17 @@ export default function TabsLayout() {
         sceneStyle: { backgroundColor: palette.bg },
       }}
     >
+      <Tabs.Screen
+        name="avatar"
+        options={{
+          title: "Assistant",
+          tabBarIcon: ({ color, size }) => (
+            <View testID="tab-icon-avatar">
+              <Ionicons name="sparkles-outline" color={color} size={size} />
+            </View>
+          ),
+        }}
+      />
       <Tabs.Screen
         name="index"
         options={{

@@ -12,7 +12,8 @@ Expo client can exercise the full loop.
 Everything here is real:
 - Capability registry with typed argument schemas
 - Policy rules evaluated on every plan
-- Plans / approvals / audit records persisted in Mongo
+- Plans / approvals / audit records persisted via store.py (sqlite on-device,
+  Mongo when MONGO_URL is configured)
 - No fabricated success. Server never claims execution happened —
   clients report execution *evidence* (stdout/stderr/exit/verification)
   after they actually call the Termux gateway.
@@ -20,7 +21,6 @@ Everything here is real:
 
 from fastapi import FastAPI, APIRouter, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any, Literal
 from datetime import datetime, timezone
@@ -30,17 +30,17 @@ import os
 import uuid
 import logging
 
+from store import get_store
+
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("platformula.control_plane")
 
-MONGO_URL = os.environ["MONGO_URL"]
-DB_NAME = os.environ["DB_NAME"]
-
-client = AsyncIOMotorClient(MONGO_URL)
-db = client[DB_NAME]
+# Persistence is pluggable so this same process runs in Termux on the phone
+# (sqlite, no extra packages) and in a server deployment (Mongo). See store.py.
+db = get_store()
 
 app = FastAPI(title="PlatFormula.ONE Control Plane", version="1.0.0")
 api = APIRouter(prefix="/api")
@@ -351,13 +351,25 @@ async def evaluate_capability(capability_id: str, requires_approval: bool) -> Po
 # Rule-based intent parser (labeled as such, never called "AI")
 # ---------------------------------------------------------------------------
 
+def _unquote(s: str) -> str:
+    """Drop one layer of surrounding quotes so `write "hello there" to x`
+    stores `hello there` rather than the quotes as well."""
+    s = s.strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
+        return s[1:-1]
+    return s
+
 INTENT_PATTERNS = [
     (re.compile(r"\b(list|show|ls)\b.*\b(files?|dir(ectory)?)\b(?:\s+(?:in|at)\s+(?P<path>\S+))?", re.I),
      "fs.list", lambda m: {"path": m.group("path") or "."}),
     (re.compile(r"\b(read|cat|open)\s+(file\s+)?(?P<path>\S+)", re.I),
      "fs.read", lambda m: {"path": m.group("path")}),
-    (re.compile(r"\b(write|save)\s+.*\s+to\s+(?P<path>\S+)", re.I),
-     "fs.write", lambda m: {"path": m.group("path"), "content": ""}),
+    # Capture what to write, not just where. Emitting content="" here produced
+    # a plan that always died at the gateway's required-argument check, which
+    # made fs.write unreachable from a spoken or typed command.
+    (re.compile(r"\b(?:write|save)\s+(?P<content>.+?)\s+to\s+(?P<path>\S+)\s*$", re.I),
+     "fs.write", lambda m: {"path": m.group("path"),
+                            "content": _unquote(m.group("content"))}),
     (re.compile(r"\b(git\s+status|working\s+tree)\b(?:\s+(?:in|at|for)\s+(?P<repo>\S+))?", re.I),
      "git.status", lambda m: {"repo": m.group("repo") or "."}),
     (re.compile(r"\b(uptime|load\s+average|how\s+long)\b", re.I),
@@ -389,9 +401,10 @@ async def root():
 async def health():
     try:
         await db.command("ping")
-        return {"ok": True, "mongo": "reachable", "at": _now()}
+        return {"ok": True, "storage": db.backend, "storage_reachable": True, "at": _now()}
     except Exception as e:
-        return {"ok": False, "mongo": str(e), "at": _now()}
+        return {"ok": False, "storage": db.backend, "storage_reachable": False,
+                "error": str(e), "at": _now()}
 
 # --- capabilities ---
 @api.get("/capabilities", response_model=List[Capability])
@@ -646,6 +659,10 @@ async def llama_proxy(path: str, request: Request):
 # --- diagnostics: a real end-to-end summary for the UI ---
 class ControlPlaneStatus(BaseModel):
     ok: bool
+    storage_backend: str
+    storage_reachable: bool
+    # Retained so older clients keep parsing this payload; it now means
+    # "the configured store answered a ping", whatever that store is.
     mongo_reachable: bool
     capabilities: int
     rules: int
@@ -656,14 +673,16 @@ class ControlPlaneStatus(BaseModel):
 
 @api.get("/status/control-plane", response_model=ControlPlaneStatus)
 async def control_plane_status():
-    mongo_ok = True
+    storage_ok = True
     try:
         await db.command("ping")
     except Exception:
-        mongo_ok = False
+        storage_ok = False
     return ControlPlaneStatus(
-        ok=mongo_ok,
-        mongo_reachable=mongo_ok,
+        ok=storage_ok,
+        storage_backend=db.backend,
+        storage_reachable=storage_ok,
+        mongo_reachable=storage_ok,
         capabilities=await db.capabilities.count_documents({}),
         rules=await db.policy_rules.count_documents({}),
         personas=await db.personas.count_documents({}),
@@ -692,4 +711,4 @@ async def _startup():
 
 @app.on_event("shutdown")
 async def _shutdown():
-    client.close()
+    await db.close()

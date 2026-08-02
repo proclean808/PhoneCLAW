@@ -153,6 +153,9 @@ export interface AuditRecord {
 
 export interface ControlPlaneStatus {
   ok: boolean;
+  storage_backend: string;
+  storage_reachable: boolean;
+  /** @deprecated superseded by storage_reachable; kept while older builds read it. */
   mongo_reachable: boolean;
   capabilities: number;
   rules: number;

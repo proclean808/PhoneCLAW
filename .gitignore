@@ -81,6 +81,19 @@ memory/test_credentials.md
 # Mobile development
 android-sdk/models/tinyllama.gguf
 models/tinyllama.gguf
+
+# Local model weights — never commit these (hundreds of MB, not ours to ship)
+models/*.gguf
+*.gguf
+
+# Runtime state written by scripts/dev-up.sh (pids, logs, gateway token)
+.run/
+
+# On-device sqlite store (see backend/store.py)
+backend/data/
+*.db
+*.db-wal
+*.db-shm
 .env
 .env.*
 *.env

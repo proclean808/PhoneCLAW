@@ -65,7 +65,10 @@ Observed proofs (screenshots retained in `/tmp/pf1_*.png`):
   same protocol, no changes.
 
 ## Backend (`/app/backend/server.py`)
-FastAPI + Mongo. Endpoints (all `/api`):
+FastAPI. Persistence goes through `backend/store.py`, which selects a backend
+at boot: **sqlite** (stdlib `sqlite3`, the default, and the only option that
+installs in Termux on aarch64) or **mongo** when `MONGO_URL` is set. The
+route code is identical for both. Endpoints (all `/api`):
 - `GET /status/control-plane` — service health
 - `GET /capabilities`, `GET /capabilities/{id}` — registry (9 seeded)
 - `GET /policy/rules`, `POST /policy/evaluate`
@@ -78,6 +81,15 @@ FastAPI + Mongo. Endpoints (all `/api`):
   auth enforcement; auth stays on the gateway)
 
 ## Frontend surfaces
+- **Assistant** (`/(tabs)/avatar`) — the landing screen and the one the owner
+  talks to. An avatar whose visual state is derived from the pipeline, never
+  set decoratively: REASONING while a planner call is in flight, EXECUTING
+  while gateway requests are open, NEEDS YOU while the control plane holds
+  approvals, BLOCKED on a denial or failure. Voice in (browser
+  SpeechRecognition where available; native needs the VoiceCaptureService),
+  voice out via expo-speech, quick actions, inline approve/deny, and a
+  per-step ledger linking to each audit record. It reuses `planner.ts`
+  wholesale and adds no execution path of its own.
 - **Timeline** — reverse-chron audit feed, verdict rails, per-record
   evidence expansion including request/response payloads.
 - **Console** — voice/text command → multi-step plan → policy → per-step

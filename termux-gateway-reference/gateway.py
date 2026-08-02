@@ -7,7 +7,7 @@ This is the exact program the founder runs inside Termux on the S26 Ultra:
     pkg install python
     pip install fastapi uvicorn "uvicorn[standard]" pydantic
     export PF1_GATEWAY_TOKEN=<the token pasted into the app's Settings>
-    export PF1_GATEWAY_ALLOWLIST=fs.list,fs.read,fs.write,git.status,service.health,proc.uptime,pkg.install,net.expose
+    export PF1_GATEWAY_ALLOWLIST=fs.list,fs.read,fs.write,git.status,service.health,proc.uptime,pkg.install
     python gateway.py
 
 Bind is 127.0.0.1 by default — the gateway is only reachable from apps on
@@ -47,8 +47,11 @@ if not GATEWAY_TOKEN:
     GATEWAY_TOKEN = uuid.uuid4().hex
     print(f"[gateway] no PF1_GATEWAY_TOKEN provided — generated: {GATEWAY_TOKEN}", flush=True)
 
+# net.expose is deliberately absent from the default allowlist: policy denies
+# it and the gateway has no schema for it, so allowlisting it would only widen
+# the surface for no reachable behaviour.
 ALLOWLIST = set((os.environ.get("PF1_GATEWAY_ALLOWLIST") or
-                 "fs.list,fs.read,fs.write,git.status,service.health,proc.uptime,pkg.install,net.expose").split(","))
+                 "fs.list,fs.read,fs.write,git.status,service.health,proc.uptime,pkg.install").split(","))
 ALLOWLIST = {c.strip() for c in ALLOWLIST if c.strip()}
 
 MAX_STDOUT = 128 * 1024

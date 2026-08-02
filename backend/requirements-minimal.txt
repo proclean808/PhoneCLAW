@@ -1,0 +1,22 @@
+# Everything the control plane actually needs to run, and nothing else.
+#
+# requirements.txt carries the full preview-environment toolchain (pandas,
+# numpy, boto3, linters). None of that is importable by server.py, and several
+# of those wheels have no aarch64 build for Termux — so installing them on the
+# phone would fail for no benefit. This is the set to use on-device:
+#
+#   pkg install python
+#   pip install -r backend/requirements-minimal.txt
+#
+# Persistence is stdlib sqlite3 (see store.py), so there is no database
+# package here. Add `motor` only if you point MONGO_URL at a real Mongo.
+
+fastapi==0.110.1
+uvicorn==0.25.0
+pydantic>=2.6.4
+python-dotenv>=1.0.1
+httpx>=0.27.0
+
+# Test-only
+pytest>=8.0.0
+requests>=2.31.0
