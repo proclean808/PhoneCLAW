@@ -913,9 +913,30 @@ async def control_plane_status():
 
 app.include_router(api)
 
+# The control plane binds loopback, but "loopback" is not a security boundary
+# in a browser: any page the owner visits can issue cross-origin requests to
+# 127.0.0.1. With `allow_origins=["*"]` that meant any website could read the
+# entire audit trail and — worse — POST to /approvals/{id} to release a step
+# the owner had deliberately left held. The approval gate is the core safety
+# mechanism; it cannot be reachable from arbitrary web content.
+#
+# Default to the local dev origins only. Override for a hosted deployment.
+DEFAULT_ORIGINS = [
+    "http://localhost:8081", "http://127.0.0.1:8081",   # expo dev server
+    "http://localhost:8082", "http://127.0.0.1:8082",
+    "http://localhost:19006", "http://127.0.0.1:19006",  # expo web legacy
+]
+_configured_origins = os.environ.get("PF1_ALLOWED_ORIGINS", "").strip()
+ALLOWED_ORIGINS = ([o.strip() for o in _configured_origins.split(",") if o.strip()]
+                   if _configured_origins else DEFAULT_ORIGINS)
+
+if "*" in ALLOWED_ORIGINS:
+    log.warning("PF1_ALLOWED_ORIGINS is '*' — any website the owner visits can "
+                "read the audit trail and resolve approvals. Do not ship this.")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
