@@ -11,6 +11,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 
 import { palette, radii, spacing, type } from "@/src/theme";
@@ -70,6 +71,17 @@ export default function Settings() {
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ paddingBottom: spacing(24) }} keyboardShouldPersistTaps="handled">
           <View style={styles.header}>
+            {/* Settings is a pushed screen rather than a tab, so it has to
+                carry its own way back. */}
+            <Pressable
+              onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/avatar" as any))}
+              hitSlop={12}
+              style={styles.backRow}
+              testID="settings-back"
+            >
+              <Ionicons name="chevron-back" size={18} color={palette.textSecondary} />
+              <Text style={styles.backText}>ASSISTANT</Text>
+            </Pressable>
             <Text style={styles.h1}>SETTINGS</Text>
             <Text style={styles.sub}>All values are stored locally on device.</Text>
           </View>
@@ -206,6 +218,10 @@ const Label: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.bg },
   header: { paddingHorizontal: spacing(4), paddingTop: spacing(2), paddingBottom: spacing(3) },
+  backRow: { flexDirection: "row", alignItems: "center", gap: 2, marginBottom: spacing(2) },
+  backText: {
+    color: palette.textSecondary, fontFamily: type.mono, fontSize: 10, letterSpacing: 1.4,
+  },
   h1: { color: palette.textPrimary, fontFamily: type.mono, fontSize: 20, letterSpacing: 2.5, fontWeight: "700" },
   sub: { color: palette.textSecondary, fontFamily: type.sans, marginTop: spacing(1) },
   section: {

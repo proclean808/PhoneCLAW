@@ -1,7 +1,12 @@
 // Tab shell — bottom-nav using expo-router.
 // Assistant is first and is where the app lands: it is the surface the owner
 // speaks to. The rest are the accountability surfaces behind it —
-// Timeline · Console · Capabilities · Policy · Settings.
+// Timeline · Console · Capabilities · Policy.
+//
+// Settings is deliberately NOT a tab: it is configuration you touch once
+// during setup, not a place you navigate between. It lives at /settings and
+// is reached from the gear in the Assistant header, which keeps the five
+// remaining labels readable on a phone.
 
 import React from "react";
 import { Tabs } from "expo-router";
@@ -86,17 +91,6 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, size }) => (
             <View testID="tab-icon-policy">
               <Ionicons name="shield-checkmark-outline" color={color} size={size} />
-            </View>
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: "Settings",
-          tabBarIcon: ({ color, size }) => (
-            <View testID="tab-icon-settings">
-              <Ionicons name="cog-outline" color={color} size={size} />
             </View>
           ),
         }}

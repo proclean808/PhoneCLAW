@@ -29,6 +29,7 @@ next-env.d.ts
 /build
 dist/
 dist
+.vercel
 
 # Environment files (comprehensive coverage)
 

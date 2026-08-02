@@ -250,7 +250,11 @@ export default function AvatarScreen() {
       >
         <View style={styles.header}>
           <Text style={styles.h1}>ASSISTANT</Text>
-          <Pressable onPress={() => router.push("/(tabs)/settings" as any)} hitSlop={10}>
+          <Pressable
+            onPress={() => router.push("/settings" as any)}
+            hitSlop={10}
+            testID="avatar-open-settings"
+          >
             <Ionicons name="cog-outline" size={20} color={palette.textMuted} />
           </Pressable>
         </View>
