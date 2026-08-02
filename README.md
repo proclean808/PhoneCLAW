@@ -77,12 +77,15 @@ Route code is identical either way.
 
 A *skill* is a durable piece of knowledge — how the owner wants something
 done, a fact about their setup, a procedure that worked. Skills are versioned
-(every content change snapshots a revision) and sync to a shared folder as
-Markdown files with a YAML front-matter header:
+(every content change snapshots a revision) and sync to a shared folder in the
+[Agent Skills](https://agentskills.io/specification) format — `SKILL.md` with
+YAML frontmatter, the same format Claude Code, Codex CLI, OpenCode and other
+agents read:
 
 ```markdown
 ---
-slug: deploy-checklist
+name: deploy-checklist
+description: How the owner wants releases done, including the audit check.
 title: Deploy checklist
 tags: [ops]
 source_agent: claude
@@ -94,11 +97,36 @@ revision: 2
 3. push
 ```
 
+`name` and `description` are the standard's fields; the rest are ours, and
+readers ignore what they don't recognise. `description` is not decoration —
+it is what an agent matches on to decide whether to load a skill at all, and
+this app ranks on it the same way.
+
 That format is the interop contract. Any agent, editor, or human can add or
 edit a file in the folder; the next sync picks it up, attributes it to
 whatever wrote it, and the assistant reasons from it. Editing a body without
 touching the header is expected and handled — the body is treated as the
 truth and the revision advances.
+
+Skills live at `<name>/SKILL.md`. Flat `<name>.md` files from before the
+standard was adopted are still read, and updated where they sit.
+
+#### Teaching it
+
+Memory evolves by being told, not only by hand-editing files:
+
+```
+"remember that the staging box is flaky on Mondays"
+"from now on always run the tests before pushing"
+"forget the old deploy checklist"
+```
+
+A second fact about a subject it already knows appends to that skill and
+bumps the revision rather than forking a near-duplicate. Forgetting archives
+rather than deletes — memory that turned out to be wrong is still part of how
+the understanding got here. These run through planning, policy and audit like
+any other capability, but are executed by the control plane rather than the
+gateway, because they write to the skills store rather than to a shell.
 
 Relevant skills are selected per command (term overlap, capped to a character
 budget so a small on-device model's context is not swamped) and injected into

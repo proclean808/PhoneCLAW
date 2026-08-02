@@ -253,6 +253,14 @@ export default function AvatarScreen() {
       >
         <View style={styles.header}>
           <Text style={styles.h1}>ASSISTANT</Text>
+          <View style={{ flexDirection: "row", gap: spacing(4), alignItems: "center" }}>
+          <Pressable
+            onPress={() => router.push("/memory" as any)}
+            hitSlop={10}
+            testID="avatar-open-memory"
+          >
+            <Ionicons name="library-outline" size={20} color={palette.textMuted} />
+          </Pressable>
           <Pressable
             onPress={() => router.push("/settings" as any)}
             hitSlop={10}
@@ -260,6 +268,7 @@ export default function AvatarScreen() {
           >
             <Ionicons name="cog-outline" size={20} color={palette.textMuted} />
           </Pressable>
+          </View>
         </View>
 
         <View style={styles.stage}>
