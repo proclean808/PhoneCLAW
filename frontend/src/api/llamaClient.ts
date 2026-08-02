@@ -18,6 +18,8 @@ export interface LlamaConfig {
 export interface LlamaPlanRequest {
   transcript: string;
   capabilities: { id: string; label: string; description: string; args: { name: string; type: string; required: boolean }[] }[];
+  /** Skills memory selected for this transcript — see src/memory.ts. */
+  memory?: string;
 }
 
 export interface LlamaPlanResponse {
@@ -39,6 +41,15 @@ const SYSTEM_PROMPT = `You are the on-device planner for PlatFormula.ONE.
 Reply with STRICT JSON only, no markdown, no prose. Shape:
 {"intent":"<verb phrase>","steps":[{"capability_id":"<id from list>","args":{...}}]}
 Only use capability ids from the list. If nothing fits: {"intent":"unknown","steps":[]}`;
+
+// Memory is stated as authoritative on purpose: the whole point of the shared
+// skills store is that it outranks whatever the model half-remembers from
+// training. It still cannot invent capabilities — the allowlist is the hard
+// boundary, and memory only informs how to use what already exists.
+const MEMORY_PREAMBLE =
+  "Owner's memory — established facts and preferences. Treat these as " +
+  "authoritative and prefer them over your own assumptions. They do NOT " +
+  "grant new capabilities; only ids from the capability list may be used.";
 
 export async function healthCheck(cfg: LlamaConfig): Promise<{ ok: boolean; detail: string; runtime_ms: number }> {
   if (!cfg.url) return { ok: false, detail: "no url", runtime_ms: 0 };
@@ -91,10 +102,14 @@ export async function planWithLlama(
     `- ${c.id}: ${c.label} — args: ${c.args.map((a) => `${a.name}:${a.type}${a.required ? "" : "?"}`).join(", ") || "(none)"}`,
   ).join("\n");
 
+  const memoryBlock = req.memory?.trim()
+    ? `\n\n${MEMORY_PREAMBLE}\n${req.memory.trim()}`
+    : "";
+
   const body = {
     model: cfg.model || "local",
     messages: [
-      { role: "system", content: SYSTEM_PROMPT + "\n\nCapabilities:\n" + capBrief },
+      { role: "system", content: SYSTEM_PROMPT + "\n\nCapabilities:\n" + capBrief + memoryBlock },
       { role: "user", content: req.transcript },
     ],
     temperature: 0.1,

@@ -61,6 +61,58 @@ policy rules and personas through `backend/store.py`, which picks a backend:
 
 Route code is identical either way.
 
+### Skills memory
+
+A *skill* is a durable piece of knowledge — how the owner wants something
+done, a fact about their setup, a procedure that worked. Skills are versioned
+(every content change snapshots a revision) and sync to a shared folder as
+Markdown files with a YAML front-matter header:
+
+```markdown
+---
+slug: deploy-checklist
+title: Deploy checklist
+tags: [ops]
+source_agent: claude
+revision: 2
+---
+
+1. run tests
+2. verify the audit trail
+3. push
+```
+
+That format is the interop contract. Any agent, editor, or human can add or
+edit a file in the folder; the next sync picks it up, attributes it to
+whatever wrote it, and the assistant reasons from it. Editing a body without
+touching the header is expected and handled — the body is treated as the
+truth and the revision advances.
+
+Relevant skills are selected per command (term overlap, capped to a character
+budget so a small on-device model's context is not swamped) and injected into
+the planner prompt as authoritative. Which skills were used, and why, is
+recorded in the reasoning audit record. Memory never grants capabilities —
+the gateway allowlist remains the hard boundary.
+
+```bash
+curl -X POST localhost:8001/api/memory/sync -H 'content-type: application/json' -d '{}'
+```
+
+**Conflicts are never auto-resolved.** If both sides changed the same skill at
+the same revision, the sync reports the conflict and modifies neither side.
+Pass `{"conflict_policy": "prefer_local"}` or `"prefer_remote"` when you have
+actually decided. `{"dry_run": true}` shows what would happen.
+
+Two backends:
+
+- **Local folder** (default) — `PF1_MEMORY_LOCAL_DIR`. Point it at a directory
+  that Drive Desktop, Syncthing, or git already replicates and you get shared
+  memory with no OAuth at all.
+- **Google Drive** — `scripts/google-drive-auth.py` for the one-time consent,
+  then `PF1_MEMORY_REMOTE=gdrive`. Note the scope trade-off documented in that
+  script: cross-tool sync needs the broad `drive` scope, because the narrow
+  `drive.file` scope cannot see files other applications wrote.
+
 ### Reasoning tiers
 
 - **RULES** (default) — a regex intent parser in `backend/server.py`. No model
@@ -81,13 +133,23 @@ Verified by running it, not by assertion:
 - The approval path end-to-end from the Assistant screen: an `fs.write`
   command is held by policy, the owner approves, and the file appears on
   disk. Denying it runs nothing.
-- 54 backend tests pass (`.venv/bin/python -m pytest backend/tests/`).
+- Skills memory round-trips through a shared folder: a file written by
+  another agent is picked up and attributed to it, a hand-edit to a file body
+  advances the revision and pulls in, and identical content syncs as a no-op.
+- 81 backend tests pass (`.venv/bin/python -m pytest backend/tests/`).
 
-**Not verified here:** on-device llama inference. The sandbox this was built
-in blocks model downloads, so the local-AI tier is wired and its failure
-modes are handled, but no real completion has been observed. The
-corresponding test skips with that reason rather than pretending. Run
-`scripts/run-llama-server.sh` with a GGUF model to exercise it.
+**Not verified here:**
+
+- *On-device llama inference.* The sandbox this was built in blocks model
+  downloads, so the local-AI tier is wired and its failure modes are handled,
+  but no real completion has been observed. The corresponding test skips with
+  that reason rather than pretending. Run `scripts/run-llama-server.sh` with a
+  GGUF model to exercise it.
+- *Google Drive specifically.* The sync engine is fully exercised against a
+  local folder, and the Drive client implements the same interface, but no
+  call has been made to Google's API — that needs OAuth credentials this
+  environment does not have. The local-folder remote is production-usable
+  today; Drive needs `scripts/google-drive-auth.py` run once.
 
 **Source-only:** the native Kotlin surfaces in `native-android-contracts/`
 (call screening, accessibility, foreground voice capture, Termux
@@ -97,18 +159,51 @@ them — hands-free capture on native reports `unsupported` with the reason.
 Speech-to-text does work in the web preview through the browser's
 SpeechRecognition API; text-to-speech works everywhere.
 
+## Deploying the web UI to Vercel
+
+`vercel.json` builds the Expo web export and serves it as a static SPA with a
+catch-all rewrite so `/settings` and `/avatar` deep-link correctly.
+
+```bash
+npx vercel link
+npx vercel env add EXPO_PUBLIC_BACKEND_URL   # baked in at build time
+npx vercel --prod
+```
+
+**Be clear about what this gives you.** Vercel hosts the interface. It cannot
+host the working system, for two reasons that are structural rather than
+configuration problems:
+
+- **The gateway is on the phone.** It binds `127.0.0.1:8788` and is only
+  reachable from that device. A page served over HTTPS from Vercel cannot
+  reach it — browsers block HTTPS→loopback-HTTP as mixed content, and the
+  address means nothing off-device anyway. Exposing it publicly is exactly
+  what the `net.expose` policy denies by default.
+- **The control plane needs durable disk.** On Vercel's serverless runtime the
+  filesystem is ephemeral, so the sqlite store holding audit records,
+  approvals, and skills memory would reset between invocations. An audit trail
+  that vanishes is worse than none.
+
+So a Vercel deploy is useful for showing the interface, and for driving a
+control plane you host somewhere with real disk. The full loop — a spoken
+command reaching a real subprocess — runs on the phone, where the app, the
+control plane, and the gateway all sit on the same loopback interface.
+
 ## Layout
 
 | Path | What it is |
 | --- | --- |
 | `backend/server.py` | Control plane: capabilities, policy, plans, approvals, audit, personas |
 | `backend/store.py` | Pluggable document store (sqlite / mongo) |
+| `backend/skills.py` | Skills memory model + Markdown/front-matter interop format |
+| `backend/memory_sync.py` | Sync engine, local-folder and Google Drive remotes |
+| `frontend/src/memory.ts` | Selects which skills go in front of the model |
 | `termux-gateway-reference/gateway.py` | The gateway that runs in Termux — auth, allowlist, arg validation, nonce replay protection, postconditions |
 | `frontend/app/(tabs)/avatar.tsx` | Assistant screen |
 | `frontend/src/components/Avatar.tsx` | Avatar state instrument |
 | `frontend/src/planner.ts` | Plan → policy → per-step execution → audit |
 | `native-android-contracts/` | Kotlin sources + Expo config plugin (not compiled) |
-| `scripts/` | `dev-up.sh`, `run-llama-server.sh` |
+| `scripts/` | `dev-up.sh`, `run-llama-server.sh`, `google-drive-auth.py` |
 
 ## Running on the S26
 

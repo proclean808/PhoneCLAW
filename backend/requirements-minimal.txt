@@ -17,6 +17,10 @@ pydantic>=2.6.4
 python-dotenv>=1.0.1
 httpx>=0.27.0
 
+# Front-matter on the shared skills-memory files. Other tools and humans edit
+# those files, so a real YAML parser beats a hand-rolled one here.
+PyYAML>=6.0
+
 # Test-only
 pytest>=8.0.0
 requests>=2.31.0

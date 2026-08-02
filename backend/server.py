@@ -595,6 +595,223 @@ async def delete_persona(persona_id: str):
     return {"ok": True, "deleted": persona_id}
 
 # ---------------------------------------------------------------------------
+# Skills memory
+# ---------------------------------------------------------------------------
+# The durable, evolving body of knowledge the assistant works from. It is kept
+# deliberately separate from the audit trail: audit records are immutable
+# history of what happened, skills are mutable understanding of how things
+# should be done. Syncing to a shared folder makes the second one portable
+# across tools without putting the first one anywhere.
+
+from skills import (  # noqa: E402
+    Skill, SkillRevision, slugify, checksum, to_markdown, from_markdown,
+)
+import memory_sync  # noqa: E402
+
+
+async def _load_skills(include_archived: bool = False) -> List[Skill]:
+    docs = await db.skills.find({}, {"_id": 0}).to_list(2000)
+    out = [Skill(**d) for d in docs]
+    if not include_archived:
+        out = [s for s in out if s.status == "active"]
+    return sorted(out, key=lambda s: s.updated_at, reverse=True)
+
+
+async def _find_skill(ref: str) -> Optional[Skill]:
+    """Look up by id first, then by slug — callers and other tools naturally
+    reach for whichever they have."""
+    doc = await db.skills.find_one({"id": ref}, {"_id": 0})
+    if not doc:
+        doc = await db.skills.find_one({"slug": ref}, {"_id": 0})
+    return Skill(**doc) if doc else None
+
+
+async def _snapshot(skill: Skill) -> None:
+    # A metadata-only edit leaves revision and checksum untouched, and would
+    # otherwise record the same state twice. History should show the writes
+    # that changed something, not every call that touched the row.
+    existing = await db.skill_revisions.find_one(
+        {"skill_id": skill.id, "revision": skill.revision, "checksum": skill.checksum},
+        {"_id": 0},
+    )
+    if existing:
+        return
+    rev = SkillRevision(
+        skill_id=skill.id, slug=skill.slug, revision=skill.revision,
+        title=skill.title, body=skill.body, checksum=skill.checksum,
+        source_agent=skill.source_agent,
+    )
+    await db.skill_revisions.insert_one(rev.model_dump())
+
+
+async def _save_skill(skill: Skill) -> None:
+    await _upsert("skills", skill.model_dump())
+
+
+class SkillCreate(BaseModel):
+    title: str
+    body: str = ""
+    slug: Optional[str] = None
+    tags: List[str] = Field(default_factory=list)
+    source_agent: str = "platformula"
+    provenance: str = ""
+
+
+class SkillUpdate(BaseModel):
+    title: Optional[str] = None
+    body: Optional[str] = None
+    tags: Optional[List[str]] = None
+    status: Optional[Literal["active", "archived"]] = None
+    source_agent: Optional[str] = None
+    provenance: Optional[str] = None
+
+
+@api.get("/skills", response_model=List[Skill])
+async def list_skills(include_archived: bool = False, q: str = "", tag: str = ""):
+    skills = await _load_skills(include_archived=include_archived)
+    if tag:
+        skills = [s for s in skills if tag in s.tags]
+    if q:
+        needle = q.lower()
+        skills = [s for s in skills
+                  if needle in s.title.lower() or needle in s.body.lower()
+                  or any(needle in t.lower() for t in s.tags)]
+    return skills
+
+
+@api.get("/skills/{ref}", response_model=Skill)
+async def get_skill(ref: str):
+    skill = await _find_skill(ref)
+    if not skill:
+        raise HTTPException(404, "Skill not found")
+    return skill
+
+
+@api.post("/skills", response_model=Skill)
+async def create_skill(req: SkillCreate):
+    slug = slugify(req.slug or req.title)
+    existing = await db.skills.find_one({"slug": slug}, {"_id": 0})
+    if existing:
+        raise HTTPException(
+            409, f"A skill with slug '{slug}' already exists — PATCH it instead "
+                 f"so its history is preserved."
+        )
+    skill = Skill(
+        slug=slug, title=req.title, body=req.body, tags=req.tags,
+        source_agent=req.source_agent, provenance=req.provenance,
+        checksum=checksum(req.body, req.title),
+    )
+    await _save_skill(skill)
+    await _snapshot(skill)
+    return skill
+
+
+@api.patch("/skills/{ref}", response_model=Skill)
+async def update_skill(ref: str, req: SkillUpdate):
+    current = await _find_skill(ref)
+    if not current:
+        raise HTTPException(404, "Skill not found")
+    # Snapshot the state we are leaving, then advance.
+    await _snapshot(current)
+    updated = current.with_content(
+        title=req.title, body=req.body, tags=req.tags, status=req.status,
+        source_agent=req.source_agent, provenance=req.provenance,
+    )
+    await _save_skill(updated)
+    return updated
+
+
+@api.delete("/skills/{ref}")
+async def delete_skill(ref: str, hard: bool = False):
+    current = await _find_skill(ref)
+    if not current:
+        raise HTTPException(404, "Skill not found")
+    if hard:
+        await db.skills.delete_one({"id": current.id})
+        return {"ok": True, "deleted": current.id, "mode": "hard"}
+    # Archiving is the default: memory that turned out to be wrong is still
+    # part of how the assistant's understanding evolved.
+    await _snapshot(current)
+    archived = current.with_content(status="archived")
+    await _save_skill(archived)
+    return {"ok": True, "archived": current.id, "mode": "archive"}
+
+
+@api.get("/skills/{ref}/revisions", response_model=List[SkillRevision])
+async def list_skill_revisions(ref: str):
+    skill = await _find_skill(ref)
+    if not skill:
+        raise HTTPException(404, "Skill not found")
+    docs = await db.skill_revisions.find({"skill_id": skill.id}, {"_id": 0}) \
+        .sort("revision", -1).to_list(200)
+    return [SkillRevision(**d) for d in docs]
+
+
+# --- memory sync ---
+
+class SyncRequest(BaseModel):
+    remote: str = ""          # "" → configured default, "gdrive", "local"
+    conflict_policy: Literal["manual", "prefer_local", "prefer_remote"] = "manual"
+    dry_run: bool = False
+
+
+@api.get("/memory/status")
+async def memory_status():
+    drive = memory_sync.DriveConfig.from_env()
+    skills = await _load_skills(include_archived=True)
+    return {
+        "skills_total": len(skills),
+        "skills_active": len([s for s in skills if s.status == "active"]),
+        "revisions": await db.skill_revisions.count_documents({}),
+        "drive_configured": drive.configured,
+        "drive_missing": drive.missing(),
+        "drive_folder": drive.folder_name,
+        "default_remote": "gdrive" if drive.configured else "local",
+        "local_dir": os.environ.get(
+            "PF1_MEMORY_LOCAL_DIR", str(ROOT_DIR / "data" / "memory")),
+        "at": _now(),
+    }
+
+
+@api.post("/memory/sync")
+async def sync_memory(req: SyncRequest):
+    remote = memory_sync.build_remote(req.remote)
+    local = await _load_skills(include_archived=True)
+    try:
+        report, to_persist = await memory_sync.sync_skills(
+            remote, local,
+            conflict_policy=req.conflict_policy,
+            dry_run=req.dry_run,
+        )
+    except memory_sync.DriveAuthError as e:
+        # Configuration problems are the caller's to fix, and must not be
+        # mistaken for "sync ran and found nothing".
+        raise HTTPException(400, str(e))
+    finally:
+        closer = getattr(remote, "aclose", None)
+        if closer:
+            await closer()
+
+    if not req.dry_run:
+        for skill in to_persist:
+            await _save_skill(skill)
+            await _snapshot(skill)
+
+    await db.audit.insert_one(AuditRecord(
+        kind="system",
+        verdict="success" if not report.conflicts and not report.errors
+                else "partial" if not report.errors else "failed",
+        summary=f"Memory sync against {report.remote}: {report.summary()}"
+                + (f" · {len(report.conflicts)} conflict(s)" if report.conflicts else ""),
+        args=report.to_dict(),
+        tags=["memory", "sync"],
+        completed_at=_now(),
+    ).model_dump())
+
+    return report.to_dict()
+
+
+# ---------------------------------------------------------------------------
 # Preview-only PROXY endpoints for the local reference services
 # ---------------------------------------------------------------------------
 # In production the S26 app talks directly to Termux (127.0.0.1:8788) and to

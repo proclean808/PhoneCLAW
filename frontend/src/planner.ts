@@ -14,9 +14,10 @@
 // the reasoning trace (request+response) is stored in a separate audit
 // record tagged reasoning so both halves of the pipeline are auditable.
 
-import { api, Capability, Plan, PolicyEvaluation, ExecutionEvidence, AuditRecord } from "@/src/api/client";
+import { api, Capability, Plan, PolicyEvaluation, ExecutionEvidence } from "@/src/api/client";
 import { callGateway, ExecutionOutcome } from "@/src/api/termuxGateway";
 import { planWithLlama, LlamaConfig, LlamaPlanResponse } from "@/src/api/llamaClient";
+import { selectRelevantSkills, renderMemoryBlock, SelectedMemory } from "@/src/memory";
 import { config } from "@/src/state/config";
 
 export interface RunResult {
@@ -49,7 +50,27 @@ function briefCaps(caps: Capability[]) {
   }));
 }
 
-async function recordReasoningAudit(transcript: string, r: LlamaPlanResponse): Promise<string | undefined> {
+/**
+ * Pull the skills memory that bears on this transcript.
+ *
+ * A memory lookup must never be able to stop a command from running: if the
+ * store is unreachable the assistant proceeds without it and says so, rather
+ * than failing a request the gateway could have served.
+ */
+async function gatherMemory(transcript: string): Promise<{ selected: SelectedMemory; error?: string }> {
+  try {
+    const skills = await api.listSkills();
+    return { selected: selectRelevantSkills(transcript, skills) };
+  } catch (e: any) {
+    return {
+      selected: { skills: [], rationale: [], truncated: false },
+      error: e?.message || String(e),
+    };
+  }
+}
+
+async function recordReasoningAudit(transcript: string, r: LlamaPlanResponse,
+                                    memory?: SelectedMemory): Promise<string | undefined> {
   try {
     const rec = await api.createAudit({
       kind: "system",
@@ -67,6 +88,10 @@ async function recordReasoningAudit(transcript: string, r: LlamaPlanResponse): P
         request_body: r.request_body,
         response_body: r.response_body,
         raw_completion: r.raw,
+        // Which memory shaped this plan, and why it was picked. Without this
+        // the audit cannot explain why the assistant chose what it chose.
+        memory_used: memory?.rationale ?? [],
+        memory_truncated: memory?.truncated ?? false,
       } as any,
       completed_at: new Date().toISOString(),
     });
@@ -81,8 +106,14 @@ export async function planFromTranscript(transcript: string) {
   if (tier === "llama_local") {
     const llama = await config.getLlama();
     const cfg: LlamaConfig = { url: llama.url, model: llama.model };
-    const r = await planWithLlama(cfg, { transcript, capabilities: briefCaps(caps) });
-    const reasoning_audit_id = await recordReasoningAudit(transcript, r);
+    const { selected, error: memoryError } = await gatherMemory(transcript);
+    const r = await planWithLlama(cfg, {
+      transcript,
+      capabilities: briefCaps(caps),
+      memory: renderMemoryBlock(selected.skills),
+    });
+    if (memoryError) r.reason = `${r.reason ? r.reason + " · " : ""}memory unavailable: ${memoryError}`;
+    const reasoning_audit_id = await recordReasoningAudit(transcript, r, selected);
     if (r.ok && r.steps.length > 0) {
       const plan = await api.createPlan({
         transcript,
@@ -135,7 +166,7 @@ export async function executePlan(plan: Plan): Promise<RunResult> {
   if (evaluation.overall === "deny") {
     const denied = evaluation.decisions.find((d) => d.effect === "deny");
     const message = `Policy denied: ${denied?.reason ?? "no reason provided"}`;
-    const audit = await api.createAudit({
+    await api.createAudit({
       kind: "policy_denial",
       plan_id: plan.id,
       capability_id: denied?.capability_id,
@@ -176,7 +207,7 @@ export async function executePlan(plan: Plan): Promise<RunResult> {
       });
       approvalIds.push(ap.id);
     }
-    const audit = await api.createAudit({
+    await api.createAudit({
       kind: "system",
       plan_id: plan.id,
       verdict: "pending",

@@ -1,0 +1,220 @@
+"""Unit tests for skills memory and the sync engine.
+
+These run in-process against a LocalFolderRemote, so the full reconcile logic
+is covered without Google credentials — which is exactly why the remote is an
+interface.
+"""
+import asyncio
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from skills import (  # noqa: E402
+    Skill, checksum, from_markdown, to_markdown, slugify, slug_from_filename,
+)
+from memory_sync import LocalFolderRemote, sync_skills, DriveConfig  # noqa: E402
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def make(slug="a-skill", title="A skill", body="body text", revision=1, **kw) -> Skill:
+    return Skill(slug=slug, title=title, body=body, revision=revision,
+                 checksum=checksum(body, title), **kw)
+
+
+class TestSlugify:
+    @pytest.mark.parametrize("raw,expected", [
+        ("Deploy Checklist", "deploy-checklist"),
+        ("  Spaces  Everywhere  ", "spaces-everywhere"),
+        ("Weird!!!Chars###Here", "weird-chars-here"),
+        ("already-fine", "already-fine"),
+        ("Ünicode Stuff", "nicode-stuff"),
+    ])
+    def test_shapes(self, raw, expected):
+        assert slugify(raw) == expected
+
+    def test_never_empty(self):
+        # An empty slug would collide with every other empty one.
+        assert slugify("!!!").startswith("skill-")
+        assert slugify("") != ""
+
+    def test_filename_round_trip(self):
+        assert slug_from_filename("deploy-checklist.md") == "deploy-checklist"
+        assert slug_from_filename("Deploy-Checklist.MD") == "deploy-checklist"
+
+
+class TestSerialisation:
+    def test_round_trip_is_byte_identical(self):
+        s = make(tags=["ops", "release"], provenance="session-1")
+        once = to_markdown(s)
+        twice = to_markdown(from_markdown(once))
+        # If this drifts, every sync looks like an edit and tools fight.
+        assert once == twice
+
+    def test_parses_externally_authored_file_without_header(self):
+        s = from_markdown("# Morning routine\n\nCheck the queue first.",
+                          fallback_slug="morning-routine")
+        assert s.slug == "morning-routine"
+        assert s.title == "Morning routine"
+        assert "Check the queue" in s.body
+        assert s.source_agent == "external"
+
+    def test_broken_yaml_header_keeps_the_body(self):
+        text = "---\nthis: is: not: valid: yaml:\n---\n\nthe body survives"
+        s = from_markdown(text, fallback_slug="fallback")
+        assert "the body survives" in s.body
+
+    def test_hand_edited_body_bumps_revision(self):
+        # Someone edits the file in Drive and does not touch the header —
+        # the body is the truth and the edit must not read as stale.
+        s = make(revision=4)
+        md = to_markdown(s).replace("body text", "body text, edited by hand")
+        parsed = from_markdown(md)
+        assert parsed.revision == 5
+        assert parsed.checksum == checksum(parsed.body, parsed.title)
+
+    def test_tags_accept_a_comma_string(self):
+        text = "---\nslug: x\ntitle: X\ntags: one, two\n---\n\nbody"
+        assert from_markdown(text).tags == ["one", "two"]
+
+
+class TestRevisioning:
+    def test_content_change_bumps_revision(self):
+        s = make()
+        nxt = s.with_content(body="different")
+        assert nxt.revision == 2
+        assert nxt.checksum != s.checksum
+
+    def test_no_op_save_does_not_bump(self):
+        # Otherwise an idle client could out-rank a peer's real edit.
+        s = make()
+        nxt = s.with_content(body=s.body, title=s.title)
+        assert nxt.revision == s.revision
+        assert nxt.updated_at == s.updated_at
+
+    def test_identity_is_preserved(self):
+        s = make()
+        nxt = s.with_content(body="new")
+        assert nxt.id == s.id and nxt.slug == s.slug and nxt.created_at == s.created_at
+
+
+class TestSyncEngine:
+    def test_pushes_local_only_skill(self, tmp_path):
+        remote = LocalFolderRemote(str(tmp_path))
+        report, persist = run(sync_skills(remote, [make()]))
+        assert [a.action for a in report.actions] == ["created_remote"]
+        assert persist == []
+        assert (tmp_path / "a-skill.md").exists()
+
+    def test_pulls_remote_only_skill(self, tmp_path):
+        (tmp_path / "from-elsewhere.md").write_text(
+            to_markdown(make(slug="from-elsewhere", title="From elsewhere",
+                             source_agent="some-other-bot")),
+            encoding="utf-8")
+        remote = LocalFolderRemote(str(tmp_path))
+        report, persist = run(sync_skills(remote, []))
+        assert [a.action for a in report.actions] == ["created_local"]
+        assert len(persist) == 1
+        assert persist[0].slug == "from-elsewhere"
+
+    def test_identical_content_is_unchanged(self, tmp_path):
+        s = make()
+        (tmp_path / "a-skill.md").write_text(to_markdown(s), encoding="utf-8")
+        remote = LocalFolderRemote(str(tmp_path))
+        report, persist = run(sync_skills(remote, [s]))
+        assert [a.action for a in report.actions] == ["unchanged"]
+        assert persist == []
+
+    def test_local_ahead_pushes(self, tmp_path):
+        old = make(revision=1)
+        (tmp_path / "a-skill.md").write_text(to_markdown(old), encoding="utf-8")
+        newer = old.with_content(body="local edit")   # revision 2
+        remote = LocalFolderRemote(str(tmp_path))
+        report, persist = run(sync_skills(remote, [newer]))
+        assert [a.action for a in report.actions] == ["pushed"]
+        assert "local edit" in (tmp_path / "a-skill.md").read_text()
+
+    def test_remote_ahead_pulls_and_keeps_local_identity(self, tmp_path):
+        local = make(revision=1)
+        remote_version = local.with_content(body="edited elsewhere")
+        remote_version.id = "a-different-id"
+        (tmp_path / "a-skill.md").write_text(to_markdown(remote_version), encoding="utf-8")
+        remote = LocalFolderRemote(str(tmp_path))
+        report, persist = run(sync_skills(remote, [local]))
+        assert [a.action for a in report.actions] == ["pulled"]
+        # The record must not fork just because another tool wrote the file.
+        assert persist[0].id == local.id
+        assert persist[0].created_at == local.created_at
+        assert "edited elsewhere" in persist[0].body
+
+    def test_divergence_at_same_revision_is_a_conflict(self, tmp_path):
+        local = make(revision=3, body="local version")
+        other = make(revision=3, body="remote version")
+        (tmp_path / "a-skill.md").write_text(to_markdown(other), encoding="utf-8")
+        remote = LocalFolderRemote(str(tmp_path))
+        report, persist = run(sync_skills(remote, [local]))
+        assert [a.action for a in report.actions] == ["conflict"]
+        # Neither side may be touched under the default policy.
+        assert persist == []
+        assert "remote version" in (tmp_path / "a-skill.md").read_text()
+        assert len(report.conflicts) == 1
+
+    def test_prefer_remote_resolves_and_outranks_both(self, tmp_path):
+        local = make(revision=3, body="local version")
+        other = make(revision=3, body="remote version")
+        (tmp_path / "a-skill.md").write_text(to_markdown(other), encoding="utf-8")
+        remote = LocalFolderRemote(str(tmp_path))
+        report, persist = run(sync_skills(remote, [local], conflict_policy="prefer_remote"))
+        assert [a.action for a in report.actions] == ["pulled"]
+        assert persist[0].body == "remote version"
+        assert persist[0].revision > 3
+
+    def test_prefer_local_resolves_and_outranks_both(self, tmp_path):
+        local = make(revision=3, body="local version")
+        other = make(revision=3, body="remote version")
+        (tmp_path / "a-skill.md").write_text(to_markdown(other), encoding="utf-8")
+        remote = LocalFolderRemote(str(tmp_path))
+        report, persist = run(sync_skills(remote, [local], conflict_policy="prefer_local"))
+        assert [a.action for a in report.actions] == ["pushed"]
+        assert "local version" in (tmp_path / "a-skill.md").read_text()
+        assert persist and persist[0].revision > 3
+
+    def test_dry_run_changes_nothing(self, tmp_path):
+        remote = LocalFolderRemote(str(tmp_path))
+        report, persist = run(sync_skills(remote, [make()], dry_run=True))
+        assert report.dry_run is True
+        assert [a.action for a in report.actions] == ["created_remote"]
+        assert list(tmp_path.glob("*.md")) == []
+
+    def test_unreadable_file_is_reported_not_fatal(self, tmp_path):
+        (tmp_path / "good.md").write_text(to_markdown(make(slug="good", title="Good")),
+                                          encoding="utf-8")
+        bad = tmp_path / "bad.md"
+        bad.write_bytes(b"\xff\xfe\x00invalid utf-8 \xc3\x28")
+        remote = LocalFolderRemote(str(tmp_path))
+        report, persist = run(sync_skills(remote, []))
+        assert any("bad.md" in e for e in report.errors)
+        # The good file still synced.
+        assert any(a.slug == "good" for a in report.actions)
+
+
+class TestDriveConfig:
+    def test_reports_exactly_what_is_missing(self, monkeypatch):
+        for var in ("PF1_DRIVE_CLIENT_ID", "PF1_DRIVE_CLIENT_SECRET", "PF1_DRIVE_REFRESH_TOKEN"):
+            monkeypatch.delenv(var, raising=False)
+        cfg = DriveConfig.from_env()
+        assert cfg.configured is False
+        assert set(cfg.missing()) == {
+            "PF1_DRIVE_CLIENT_ID", "PF1_DRIVE_CLIENT_SECRET", "PF1_DRIVE_REFRESH_TOKEN"}
+
+    def test_configured_when_all_present(self, monkeypatch):
+        monkeypatch.setenv("PF1_DRIVE_CLIENT_ID", "id")
+        monkeypatch.setenv("PF1_DRIVE_CLIENT_SECRET", "secret")
+        monkeypatch.setenv("PF1_DRIVE_REFRESH_TOKEN", "refresh")
+        cfg = DriveConfig.from_env()
+        assert cfg.configured is True
+        assert cfg.missing() == []

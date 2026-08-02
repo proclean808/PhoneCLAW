@@ -151,6 +151,50 @@ export interface AuditRecord {
   tags: string[];
 }
 
+export interface Skill {
+  id: string;
+  slug: string;
+  title: string;
+  body: string;
+  tags: string[];
+  source_agent: string;
+  provenance: string;
+  revision: number;
+  checksum: string;
+  status: "active" | "archived";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MemoryStatus {
+  skills_total: number;
+  skills_active: number;
+  revisions: number;
+  drive_configured: boolean;
+  drive_missing: string[];
+  drive_folder: string;
+  default_remote: string;
+  local_dir: string;
+  at: string;
+}
+
+export interface SyncAction {
+  slug: string;
+  action: string;
+  detail: string;
+  local_revision?: number | null;
+  remote_revision?: number | null;
+}
+
+export interface SyncReport {
+  remote: string;
+  dry_run: boolean;
+  summary: string;
+  conflicts: number;
+  errors: string[];
+  actions: SyncAction[];
+}
+
 export interface ControlPlaneStatus {
   ok: boolean;
   storage_backend: string;
@@ -216,4 +260,32 @@ export const api = {
   getAudit: (id: string) => request<AuditRecord>(`/audit/${id}`),
 
   listPersonas: () => request<Persona[]>("/personas"),
+
+  // --- skills memory ---
+  listSkills: (opts?: { q?: string; tag?: string; includeArchived?: boolean }) => {
+    const p = new URLSearchParams();
+    if (opts?.q) p.set("q", opts.q);
+    if (opts?.tag) p.set("tag", opts.tag);
+    if (opts?.includeArchived) p.set("include_archived", "true");
+    const qs = p.toString();
+    return request<Skill[]>(`/skills${qs ? `?${qs}` : ""}`);
+  },
+  getSkill: (ref: string) => request<Skill>(`/skills/${ref}`),
+  createSkill: (input: {
+    title: string; body?: string; slug?: string; tags?: string[];
+    source_agent?: string; provenance?: string;
+  }) => request<Skill>("/skills", { method: "POST", body: JSON.stringify(input) }),
+  updateSkill: (ref: string, input: {
+    title?: string; body?: string; tags?: string[];
+    status?: "active" | "archived"; source_agent?: string; provenance?: string;
+  }) => request<Skill>(`/skills/${ref}`, { method: "PATCH", body: JSON.stringify(input) }),
+
+  memoryStatus: () => request<MemoryStatus>("/memory/status"),
+  syncMemory: (input?: {
+    remote?: string;
+    conflict_policy?: "manual" | "prefer_local" | "prefer_remote";
+    dry_run?: boolean;
+  }) => request<SyncReport>("/memory/sync", {
+    method: "POST", body: JSON.stringify(input ?? {}),
+  }),
 };
