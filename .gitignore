@@ -81,3 +81,9 @@ memory/test_credentials.md
 # Mobile development
 android-sdk/models/tinyllama.gguf
 models/tinyllama.gguf
+.env
+.env.*
+*.env
+credentials.json
+*.key
+.credentials
