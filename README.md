@@ -182,6 +182,39 @@ behaviours:
   "not synced yet", never as a deletion — the two are indistinguishable from
   here, and Drive has lost files before.
 
+### Voice input
+
+Speech-to-text runs **on-device**. That is not a preference, it is the whole
+premise: Android's `SpeechRecognizer` is documented as likely to stream audio
+to remote servers, and the default engine on most phones is Google's. Wiring
+that up naively would give the project working voice input while quietly
+breaking the one promise it is built on.
+
+So capture requests `requiresOnDeviceRecognition`, which maps to
+`createOnDeviceSpeechRecognizer()` on Android 13+ and **refuses rather than
+silently falling back to the network**. The Assistant screen states which
+mode is active on every render; audio leaving the device is never allowed to
+be invisible.
+
+On-device recognition needs a language model installed once — the screen
+offers that as an explicit button, because otherwise the first capture fails
+for a reason that looks like a bug.
+
+Building it:
+
+```bash
+cd frontend
+npx expo prebuild --platform android   # generates android/ from app.json
+npx expo run:android                   # needs the Android SDK
+```
+
+`android/` and `ios/` are gitignored on purpose. They are derived from
+app.json and the config plugins, so prebuild regenerates them; committing
+them invites a hand-edited manifest that drifts from the declared config.
+
+The web preview uses the browser's `SpeechRecognition` API instead. Chrome's
+implementation is cloud-backed, so the same warning shows there — accurately.
+
 ### Reasoning tiers
 
 - **RULES** (default) — a regex intent parser in `backend/server.py`. No model
@@ -220,13 +253,17 @@ Verified by running it, not by assertion:
   folder. The failure modes it guards against are documented ones, not
   observed ones.
 
-**Source-only:** the native Kotlin surfaces in `native-android-contracts/`
-(call screening, accessibility, foreground voice capture, Termux
-`RUN_COMMAND`). They compile into the app via `expo prebuild` with the config
-plugin, and until that happens the app says so rather than implying it has
-them — hands-free capture on native reports `unsupported` with the reason.
-Speech-to-text does work in the web preview through the browser's
-SpeechRecognition API; text-to-speech works everywhere.
+**Source-only:** the remaining native Kotlin surfaces in
+`native-android-contracts/` (call screening, accessibility, Termux
+`RUN_COMMAND`). Two of those describe things a sideloaded app cannot do —
+see the note on call audio below.
+
+**Verified for voice, and what wasn't:** `expo prebuild --platform android`
+runs cleanly and the generated `AndroidManifest.xml` contains `RECORD_AUDIO`
+and the `android.speech.RecognitionService` package-visibility query that
+Android 11+ requires — both confirmed by reading the generated file. No APK
+was compiled and no transcription was observed, because this environment has
+no Android SDK. The on-device path needs a real device to confirm.
 
 ## Deploying the web UI to Vercel
 

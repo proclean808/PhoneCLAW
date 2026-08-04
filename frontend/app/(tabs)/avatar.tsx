@@ -426,7 +426,37 @@ export default function AvatarScreen() {
             {voice.availability.reason}
           </Text>
         ) : null}
-        {voice.error ? <Text style={styles.micError}>{voice.error}</Text> : null}
+
+        {/* On-device recognition needs its language model installed once.
+            Prompting for it beats the first capture failing for a reason that
+            looks like a bug. */}
+        {voice.availability.supported && !voice.modelReady ? (
+          <Pressable
+            onPress={() => voice.downloadModel()}
+            disabled={voice.downloadingModel}
+            style={[styles.modelBtn, voice.downloadingModel && styles.btnDisabled]}
+            testID="avatar-download-model"
+          >
+            {voice.downloadingModel
+              ? <ActivityIndicator color={palette.act} size="small" />
+              : <Text style={styles.modelBtnText}>INSTALL ON-DEVICE SPEECH MODEL</Text>}
+          </Pressable>
+        ) : null}
+
+        {/* Whether audio is leaving the phone is never allowed to be
+            invisible — it is the one promise this project is built on. */}
+        {voice.availability.supported ? (
+          <Text
+            style={[styles.micNote, voice.usingNetwork && { color: palette.verdictPartial }]}
+            testID="avatar-mic-privacy"
+          >
+            {voice.usingNetwork
+              ? "Speech is transcribed off-device by the browser's recogniser — audio leaves this machine."
+              : "Speech is transcribed on-device. Audio does not leave the phone."}
+          </Text>
+        ) : null}
+
+        {voice.error ? <Text style={styles.micError} testID="avatar-mic-error">{voice.error}</Text> : null}
 
         {/* Device features the avatar controls. */}
         <View style={styles.features}>
@@ -575,6 +605,15 @@ const styles = StyleSheet.create({
   micError: {
     color: palette.verdictFailed, fontFamily: type.mono, fontSize: 10,
     paddingHorizontal: spacing(4), marginTop: spacing(1),
+  },
+  modelBtn: {
+    marginHorizontal: spacing(4), marginTop: spacing(2),
+    paddingVertical: spacing(2), alignItems: "center",
+    borderRadius: radii.pill, borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.act + "aa", backgroundColor: palette.actMuted,
+  },
+  modelBtnText: {
+    color: palette.act, fontFamily: type.mono, fontSize: 10, letterSpacing: 1.2, fontWeight: "700",
   },
 
   features: {

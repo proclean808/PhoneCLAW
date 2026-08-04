@@ -35,6 +35,13 @@
           "resizeMode": "contain",
           "backgroundColor": "#000000"
         }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "PlatFormula.ONE listens only while you hold the mic, and transcribes on-device.",
+          "speechRecognitionPermission": "Speech recognition runs on-device; your audio is not sent anywhere."
+        }
       ]
     ],
     "experiments": {
