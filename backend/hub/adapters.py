@@ -24,6 +24,7 @@ from typing import AsyncIterator, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 from .contracts import HubCommand, HubEvent, ModelRef, Provenance
+from .versioning import SchemaVersion, current_version
 
 
 class AdapterDisabled(RuntimeError):
@@ -39,6 +40,7 @@ class AdapterFailure(RuntimeError):
 
 
 class CapabilityManifest(BaseModel):
+    schema_version: SchemaVersion = Field(default_factory=current_version)
     adapter_id: str
     models: List[str] = Field(default_factory=list)
     streaming: bool = True

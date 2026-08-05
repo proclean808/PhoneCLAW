@@ -19,9 +19,15 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from .hashing import sha256_of
+from .versioning import (
+    SchemaFingerprintMismatch,
+    SchemaVersion,
+    current_version,
+    schema_fingerprint,
+)
 
 DEFAULT_TTL_SECONDS = 900  # 15 minutes
 
@@ -47,6 +53,10 @@ class CostAuthorization(BaseModel):
     """The precise envelope an operator authorizes."""
 
     approval_type: Literal["CostAuthorization"] = "CostAuthorization"
+    schema_version: SchemaVersion = Field(default_factory=current_version)
+    #: Fingerprint of the contract this approval was minted under. A contract
+    #: change between approval and dispatch invalidates it.
+    schema_fingerprint: str = Field(default_factory=schema_fingerprint)
     provider_id: str
     model_id: str
     request_hash: str
@@ -88,6 +98,13 @@ class CostAuthorization(BaseModel):
         if self.is_expired(now):
             raise ApprovalExpired(
                 f"approval expired at {self.expires_at}; request a new authorization"
+            )
+        current = schema_fingerprint()
+        if self.schema_fingerprint != current:
+            raise SchemaFingerprintMismatch(
+                "the wire contract changed after this approval was granted "
+                f"(approved under {self.schema_fingerprint}, dispatching under "
+                f"{current}) — the operator authorized a different contract"
             )
         if request.provider_id != self.provider_id:
             raise ApprovalInvalid(

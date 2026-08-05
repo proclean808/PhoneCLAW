@@ -73,6 +73,86 @@
       "title": "CommandEnvelope",
       "type": "object"
     },
+    "CostAuthorization": {
+      "$defs": {
+        "SchemaVersion": {
+          "properties": {
+            "major": {
+              "default": 1,
+              "title": "Major",
+              "type": "integer"
+            },
+            "minor": {
+              "default": 0,
+              "title": "Minor",
+              "type": "integer"
+            }
+          },
+          "title": "SchemaVersion",
+          "type": "object"
+        }
+      },
+      "description": "The precise envelope an operator authorizes.",
+      "properties": {
+        "approval_type": {
+          "const": "CostAuthorization",
+          "default": "CostAuthorization",
+          "title": "Approval Type",
+          "type": "string"
+        },
+        "disclosure_hash": {
+          "title": "Disclosure Hash",
+          "type": "string"
+        },
+        "expires_at": {
+          "title": "Expires At",
+          "type": "string"
+        },
+        "maximum_cost_usd_micros": {
+          "title": "Maximum Cost Usd Micros",
+          "type": "integer"
+        },
+        "maximum_input_tokens": {
+          "title": "Maximum Input Tokens",
+          "type": "integer"
+        },
+        "maximum_output_tokens": {
+          "title": "Maximum Output Tokens",
+          "type": "integer"
+        },
+        "model_id": {
+          "title": "Model Id",
+          "type": "string"
+        },
+        "provider_id": {
+          "title": "Provider Id",
+          "type": "string"
+        },
+        "request_hash": {
+          "title": "Request Hash",
+          "type": "string"
+        },
+        "schema_fingerprint": {
+          "title": "Schema Fingerprint",
+          "type": "string"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        }
+      },
+      "required": [
+        "provider_id",
+        "model_id",
+        "request_hash",
+        "disclosure_hash",
+        "maximum_input_tokens",
+        "maximum_output_tokens",
+        "maximum_cost_usd_micros",
+        "expires_at"
+      ],
+      "title": "CostAuthorization",
+      "type": "object"
+    },
     "HubCommand": {
       "$defs": {
         "CommandEnvelope": {
@@ -188,6 +268,13 @@
             "request_hash": {
               "title": "Request Hash",
               "type": "string"
+            },
+            "schema_fingerprint": {
+              "title": "Schema Fingerprint",
+              "type": "string"
+            },
+            "schema_version": {
+              "$ref": "#/$defs/SchemaVersion"
             }
           },
           "required": [
@@ -239,6 +326,22 @@
             "adapter_id"
           ],
           "title": "ModelRef",
+          "type": "object"
+        },
+        "SchemaVersion": {
+          "properties": {
+            "major": {
+              "default": 1,
+              "title": "Major",
+              "type": "integer"
+            },
+            "minor": {
+              "default": 0,
+              "title": "Minor",
+              "type": "integer"
+            }
+          },
+          "title": "SchemaVersion",
           "type": "object"
         },
         "SourceReference": {
@@ -408,6 +511,9 @@
           "title": "Quorum Threshold",
           "type": "number"
         },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
         "thread_id": {
           "title": "Thread Id",
           "type": "string"
@@ -503,6 +609,22 @@
             "provider"
           ],
           "title": "Provenance",
+          "type": "object"
+        },
+        "SchemaVersion": {
+          "properties": {
+            "major": {
+              "default": 1,
+              "title": "Major",
+              "type": "integer"
+            },
+            "minor": {
+              "default": 0,
+              "title": "Minor",
+              "type": "integer"
+            }
+          },
+          "title": "SchemaVersion",
           "type": "object"
         },
         "SourceReference": {
@@ -654,6 +776,9 @@
           "title": "Run Id",
           "type": "string"
         },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
         "source_refs": {
           "items": {
             "$ref": "#/$defs/SourceReference"
@@ -798,6 +923,179 @@
       "title": "Provenance",
       "type": "object"
     },
+    "ProviderEvidence": {
+      "$defs": {
+        "SchemaVersion": {
+          "properties": {
+            "major": {
+              "default": 1,
+              "title": "Major",
+              "type": "integer"
+            },
+            "minor": {
+              "default": 0,
+              "title": "Minor",
+              "type": "integer"
+            }
+          },
+          "title": "SchemaVersion",
+          "type": "object"
+        }
+      },
+      "description": "What the provider was asked and what it actually returned.",
+      "properties": {
+        "attempts": {
+          "default": 1,
+          "title": "Attempts",
+          "type": "integer"
+        },
+        "complete": {
+          "default": false,
+          "title": "Complete",
+          "type": "boolean"
+        },
+        "cost_usd_micros": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Usd Micros"
+        },
+        "duration_ms": {
+          "default": 0,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "endpoint": {
+          "title": "Endpoint",
+          "type": "string"
+        },
+        "hash": {
+          "default": "",
+          "title": "Hash",
+          "type": "string"
+        },
+        "http_status": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Http Status"
+        },
+        "incomplete_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Incomplete Reason"
+        },
+        "input_tokens": {
+          "default": 0,
+          "title": "Input Tokens",
+          "type": "integer"
+        },
+        "model_id": {
+          "title": "Model Id",
+          "type": "string"
+        },
+        "output_text": {
+          "default": "",
+          "title": "Output Text",
+          "type": "string"
+        },
+        "output_tokens": {
+          "default": 0,
+          "title": "Output Tokens",
+          "type": "integer"
+        },
+        "provider_id": {
+          "title": "Provider Id",
+          "type": "string"
+        },
+        "request_body": {
+          "additionalProperties": true,
+          "title": "Request Body",
+          "type": "object"
+        },
+        "request_hash": {
+          "title": "Request Hash",
+          "type": "string"
+        },
+        "request_headers": {
+          "additionalProperties": true,
+          "title": "Request Headers",
+          "type": "object"
+        },
+        "response_headers": {
+          "additionalProperties": true,
+          "title": "Response Headers",
+          "type": "object"
+        },
+        "schema_fingerprint": {
+          "title": "Schema Fingerprint",
+          "type": "string"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "stop_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stop Reason"
+        },
+        "terminal_state": {
+          "default": "",
+          "title": "Terminal State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id",
+        "model_id",
+        "endpoint",
+        "request_hash"
+      ],
+      "title": "ProviderEvidence",
+      "type": "object"
+    },
+    "SchemaVersion": {
+      "properties": {
+        "major": {
+          "default": 1,
+          "title": "Major",
+          "type": "integer"
+        },
+        "minor": {
+          "default": 0,
+          "title": "Minor",
+          "type": "integer"
+        }
+      },
+      "title": "SchemaVersion",
+      "type": "object"
+    },
     "SourceReference": {
       "description": "Where a claim came from. Drives citation validation.",
       "properties": {
@@ -849,6 +1147,10 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Generated from backend/hub/contracts.py \u2014 do not edit by hand. See adrs/0001-multi-chat-command-hub.md.",
+  "description": "Generated from backend/hub/ models \u2014 do not edit by hand. See adrs/0001-multi-chat-command-hub.md.",
+  "schema_version": {
+    "major": 1,
+    "minor": 0
+  },
   "title": "PlatFormula.ONE command hub contracts"
 }

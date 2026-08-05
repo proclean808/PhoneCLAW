@@ -18,7 +18,7 @@ Everything here is real:
   after they actually call the Termux gateway.
 """
 
-from fastapi import FastAPI, APIRouter, HTTPException, status
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field
@@ -673,6 +673,7 @@ import json as _json
 
 from fastapi.responses import StreamingResponse
 
+from hub import versioning as hub_versioning
 from hub.adapters import AdapterRegistry
 from hub.contracts import HubCommand, HubEvent
 from hub.orchestrator import Orchestrator
@@ -710,12 +711,38 @@ async def _persist_event(ev: HubEvent) -> None:
 
 
 @api.post("/hub/commands")
-async def dispatch_command(command: HubCommand):
+async def dispatch_command(request: Request):
     """Dispatch a HubCommand, streaming HubEvents as newline-delimited JSON.
+
+    The raw body is gated for wire-contract compatibility BEFORE it is
+    deserialized into a HubCommand — an unversioned payload, an unsupported
+    major, or an unknown security enum never becomes an execution object. The
+    body is read as a dict for exactly that reason; letting FastAPI construct
+    the model directly would skip the gate.
 
     Every event is persisted as it is emitted, so an interrupted stream still
     leaves a complete graph — including the raw per-model branches.
     """
+    raw = await request.json()
+    if not isinstance(raw, dict):
+        raise HTTPException(422, "body must be a JSON object")
+    try:
+        negotiation = hub_versioning.gate(raw, model=HubCommand)
+    except hub_versioning.SchemaRejected as e:
+        raise HTTPException(422, f"{type(e).__name__}: {e}")
+
+    # Unknown fields from a newer minor are dropped rather than read: an
+    # ignored field cannot be authoritative.
+    known = {k: v for k, v in raw.items() if k in HubCommand.model_fields}
+    try:
+        command = HubCommand(**known)
+    except Exception as e:
+        raise HTTPException(422, f"invalid HubCommand: {e}")
+
+    if negotiation.unknown_informational:
+        log.info("hub command %s carried %d unknown informational value(s)",
+                 command.command_id, len(negotiation.unknown_informational))
+
     try:
         _registry.resolve(command.models)
     except Exception as e:
@@ -826,8 +853,6 @@ async def _forward(request_body: bytes, target: str, path: str,
         "headers": dict(r.headers),
         "body": r.text,
     }
-
-from fastapi import Request, Response
 
 @api.api_route("/gateway/{path:path}", methods=["GET", "POST"])
 async def gateway_proxy(path: str, request: Request):

@@ -42,28 +42,58 @@ byte-identical. This is now enforced by
 `test_hub_phase1b.py::TestSchemaRegeneration::test_regeneration_produces_no_diff`,
 so drift fails the suite rather than waiting for a manual check.
 
-### P1A-VERIFY-004 — open, no consumer yet
+### P1A-VERIFY-004 — still open; both prerequisites now resolved
 
-The Kotlin/Compose client is Phase 3 work and does not exist, so there is
-nothing to verify consumption against. Two prerequisites are worth settling
-before that client is written, because both are cheaper to design in than to
-retrofit:
+The Kotlin/Compose client is Phase 3 work and does not exist, so there remains
+nothing to verify consumption *against*. The two prerequisites raised here were
+resolved by Phase 1C-0, so the contract the client must honour is now specified
+rather than implied:
 
-1. **Schema versioning.** `contracts/hub-schema.json` currently carries no
-   version field. A consumer cannot fail closed on an incompatible schema it
-   cannot identify.
-2. **Unknown-enum policy.** `HubEventType` and `BlockedReason` are closed
-   literal unions. The wire behaviour on an unknown member is unspecified —
-   the Kotlin client must reject rather than coerce, and that has to be stated
-   in the contract before it is implemented.
+1. **Schema versioning — resolved.** Every root object and the exported schema
+   carry `schema_version {major, minor}`. `hub/versioning.py` defines
+   negotiation, and incompatible majors are rejected before deserialization.
+2. **Unknown-enum policy — resolved.** Enums are split into a security registry
+   (unknown member fails closed) and an informational registry (unknown member
+   preserved, granting no behaviour). Both registries are derived from the
+   Literal types themselves, so they cannot drift from the contract.
 
-Neither is authorized work yet; they are recorded here as inputs to Phase 3.
+What a Kotlin consumer must implement to close this item:
+
+- Reject a payload with no `schema_version`.
+- Reject a `major` it does not speak; never migrate implicitly.
+- Accept a newer `minor` only while ignoring unrecognized fields and failing
+  closed on any unknown security-enum member.
+- Refuse an approval whose `schema_fingerprint` differs from the contract it
+  was built against.
 
 ## Phase 1B
+
+> **Milestone label: Phase 1B implementation complete; live-provider
+> verification pending.**
+
+Recorded SSE fixtures establish deterministic protocol, parser, timeout,
+cancellation and failure-path behaviour. They do **not** establish that the
+current Anthropic endpoint, headers, model configuration, authentication and
+live stream semantics work end to end. That distinction is the whole of
+P1B-VERIFY-001.
 
 | Id | Item | Status |
 | --- | --- | --- |
 | P1B-VERIFY-001 | One live Anthropic smoke test with secrets redacted from logs | **Open** — no credential in this workspace |
+
+### P1B-VERIFY-001 — required closure evidence
+
+One controlled live execution with `PF1_LIVE_SMOKE=1`, `ANTHROPIC_API_KEY`,
+`PF1_ANTHROPIC_MODEL` and `PF1_MODEL_PRICES` set. The run must establish:
+
+1. The approval hash matches the dispatched request.
+2. The configured model is the model actually invoked.
+3. Streaming reaches `COMPLETED`.
+4. Provider-reported usage and estimated cost are retained separately.
+5. The API key appears nowhere in stdout, stderr, events, exception data or
+   persisted evidence.
+6. Cancellation closes the live upstream connection — as a separate bounded
+   test, unless that test would create unjustified spend.
 
 `test_hub_phase1b.py::test_live_anthropic_smoke` is written and skips unless
 `PF1_LIVE_SMOKE=1` plus `ANTHROPIC_API_KEY`, `PF1_ANTHROPIC_MODEL` and

@@ -26,6 +26,7 @@ from .normalization import normalize
 from .providers import anthropic as anth
 from .providers.errors import ProtocolError, ProviderRejected, ProviderTimeout, TransportError
 from .retry import backoff_seconds, classify_exception, classify_status
+from .versioning import SchemaRejected
 
 
 def disclosure_for(request: Any) -> dict:
@@ -157,7 +158,10 @@ class RemoteExecution:
         except ApprovalExpired as e:
             yield self._terminal(ex.APPROVAL_EXPIRED, str(e))
             return
-        except ApprovalInvalid as e:
+        except (ApprovalInvalid, SchemaRejected) as e:
+            # A contract change between approval and dispatch lands here too:
+            # the operator authorized a different wire contract, so the
+            # approval no longer covers what is about to be sent.
             self.machine.to(ex.APPROVAL_EXPIRED, str(e))
             yield self._event("BLOCKED", {"detail": str(e), "state": self.machine.state},
                               blocked="BLOCKED_APPROVAL_INVALIDATED")

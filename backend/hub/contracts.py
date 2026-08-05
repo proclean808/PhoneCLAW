@@ -26,6 +26,7 @@ import uuid
 from pydantic import BaseModel, Field
 
 from .approval import CostAuthorization
+from .versioning import SchemaVersion, current_version
 
 
 def _uid(prefix: str) -> str:
@@ -155,6 +156,8 @@ class CommandEnvelope(BaseModel):
 class HubCommand(BaseModel):
     """One immutable task envelope (ADR core operating model, step 1)."""
 
+    #: Wire-contract version. Gated before this becomes an execution object.
+    schema_version: SchemaVersion = Field(default_factory=current_version)
     command_id: str = Field(default_factory=lambda: _uid("cmd"))
     workspace_id: str = "ws_default"
     thread_id: str = Field(default_factory=lambda: _uid("thr"))
@@ -204,6 +207,7 @@ class HubEvent(BaseModel):
     payload no longer matches its own hash. `verify_hash()` re-derives it.
     """
 
+    schema_version: SchemaVersion = Field(default_factory=current_version)
     event_id: str = Field(default_factory=lambda: _uid("evt"))
     workspace_id: str
     thread_id: str
@@ -222,6 +226,7 @@ class HubEvent(BaseModel):
     def compute_hash(self) -> str:
         material = _canonical(
             {
+                "schema_version": self.schema_version.model_dump(),
                 "event_id": self.event_id,
                 "workspace_id": self.workspace_id,
                 "thread_id": self.thread_id,

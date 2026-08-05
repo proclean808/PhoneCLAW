@@ -19,36 +19,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hub.contracts import (  # noqa: E402
-    CommandEnvelope,
-    HubCommand,
-    HubEvent,
-    ModelRef,
-    Provenance,
-    SourceReference,
-)
-
-MODELS = {
-    "HubCommand": HubCommand,
-    "HubEvent": HubEvent,
-    "CommandEnvelope": CommandEnvelope,
-    "ModelRef": ModelRef,
-    "Provenance": Provenance,
-    "SourceReference": SourceReference,
-}
+from hub.versioning import schema_document  # noqa: E402
 
 
 def build() -> dict:
-    return {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "PlatFormula.ONE command hub contracts",
-        "description": (
-            "Generated from backend/hub/contracts.py — do not edit by hand. "
-            "See adrs/0001-multi-chat-command-hub.md."
-        ),
-        "$defs": {name: model.model_json_schema(ref_template="#/$defs/{model}")
-                  for name, model in MODELS.items()},
-    }
+    """The contract document. Defined in hub/versioning.py so the exported file
+    and the runtime fingerprint can never drift apart."""
+    return schema_document()
 
 
 def main() -> int:

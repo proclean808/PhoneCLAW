@@ -16,7 +16,8 @@ from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, Field
 
-from .normalization import sha256_of
+from .hashing import sha256_of
+from .versioning import SchemaVersion, current_version, schema_fingerprint
 
 _REDACT_KEYS = {
     "x-api-key", "authorization", "api_key", "apikey", "auth_token",
@@ -49,6 +50,8 @@ def redact_mapping(mapping: Dict[str, Any]) -> Dict[str, Any]:
 class ProviderEvidence(BaseModel):
     """What the provider was asked and what it actually returned."""
 
+    schema_version: SchemaVersion = Field(default_factory=current_version)
+    schema_fingerprint: str = Field(default_factory=schema_fingerprint)
     provider_id: str
     model_id: str
     endpoint: str

@@ -474,6 +474,32 @@ Non-negotiable invariants:
 Not yet authorized: OpenAI, Gemini, browser workers, desktop UI, Expo migration
 and Knox hardening, until the Anthropic path is proven end to end.
 
+**Phase 1C-0 — contract versioning foundation (authorized).** Resolved before
+any second provider or the Kotlin consumer, because retrofitting a wire version
+after multiple consumers exist is far more expensive:
+
+1. Explicit `schema_version` on every root command, event, approval, capability
+   manifest, and the exported schema.
+2. Supported-version negotiation.
+3. Incompatible majors rejected *before* deserialization into execution objects.
+4. Unknown-enum behaviour, split by consequence:
+   - control-plane and security enums **fail closed**;
+   - explicitly extensible informational enums **preserve** the unknown value
+     without granting it behaviour.
+5. Schema fingerprinting on approvals and run evidence.
+6. Migration interfaces, with no implicit migration during live execution.
+
+The newer-minor rule: a consumer may accept a newer minor version only when all
+unrecognized fields are non-authoritative and no unknown enum can alter
+permissions, routing, cost, approval, identity or terminal-state semantics.
+
+```json
+{
+  "schema_version": { "major": 1, "minor": 0 },
+  "schema_fingerprint": "sha256:..."
+}
+```
+
 **Phase 1C — remaining API-native adapters.** OpenAI and Gemini behind the same
 contract, plus the shared thread UI.
 
