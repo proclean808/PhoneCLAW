@@ -148,6 +148,61 @@
           "title": "CommandEnvelope",
           "type": "object"
         },
+        "CostAuthorization": {
+          "description": "The precise envelope an operator authorizes.",
+          "properties": {
+            "approval_type": {
+              "const": "CostAuthorization",
+              "default": "CostAuthorization",
+              "title": "Approval Type",
+              "type": "string"
+            },
+            "disclosure_hash": {
+              "title": "Disclosure Hash",
+              "type": "string"
+            },
+            "expires_at": {
+              "title": "Expires At",
+              "type": "string"
+            },
+            "maximum_cost_usd_micros": {
+              "title": "Maximum Cost Usd Micros",
+              "type": "integer"
+            },
+            "maximum_input_tokens": {
+              "title": "Maximum Input Tokens",
+              "type": "integer"
+            },
+            "maximum_output_tokens": {
+              "title": "Maximum Output Tokens",
+              "type": "integer"
+            },
+            "model_id": {
+              "title": "Model Id",
+              "type": "string"
+            },
+            "provider_id": {
+              "title": "Provider Id",
+              "type": "string"
+            },
+            "request_hash": {
+              "title": "Request Hash",
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider_id",
+            "model_id",
+            "request_hash",
+            "disclosure_hash",
+            "maximum_input_tokens",
+            "maximum_output_tokens",
+            "maximum_cost_usd_micros",
+            "expires_at"
+          ],
+          "title": "CostAuthorization",
+          "type": "object"
+        },
         "ModelRef": {
           "description": "A resolved reference to one adapter-backed model.",
           "properties": {
@@ -255,6 +310,13 @@
           "title": "Attachments",
           "type": "array"
         },
+        "authorizations": {
+          "additionalProperties": {
+            "$ref": "#/$defs/CostAuthorization"
+          },
+          "title": "Authorizations",
+          "type": "object"
+        },
         "command_id": {
           "title": "Command Id",
           "type": "string"
@@ -284,6 +346,18 @@
             }
           ],
           "default": null
+        },
+        "max_output_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Output Tokens"
         },
         "mode": {
           "default": "single",
@@ -497,7 +571,14 @@
                 "BLOCKED_ADAPTER_DISABLED",
                 "BLOCKED_POLICY_DENIED",
                 "BLOCKED_APPROVAL_REQUIRED",
-                "BLOCKED_UI_CHANGED"
+                "BLOCKED_UI_CHANGED",
+                "BLOCKED_APPROVAL_EXPIRED",
+                "BLOCKED_APPROVAL_INVALIDATED",
+                "BLOCKED_COST_CEILING",
+                "BLOCKED_PROVIDER_REJECTED",
+                "BLOCKED_PROVIDER_TIMEOUT",
+                "BLOCKED_TRANSPORT_FAILURE",
+                "BLOCKED_PROTOCOL_FAILURE"
               ],
               "type": "string"
             },
@@ -527,6 +608,8 @@
             "TOOL_CALL",
             "TOOL_RESULT",
             "APPROVAL_REQUIRED",
+            "USAGE",
+            "PROVIDER_EVIDENCE",
             "ERROR",
             "BLOCKED",
             "CANCELLED",

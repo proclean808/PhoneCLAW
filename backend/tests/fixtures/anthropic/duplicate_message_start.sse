@@ -1,0 +1,6 @@
+event: message_start
+data: {"type":"message_start","message":{"id":"msg_04","usage":{"input_tokens":4,"output_tokens":0}}}
+
+event: message_start
+data: {"type":"message_start","message":{"id":"msg_04b","usage":{"input_tokens":4,"output_tokens":0}}}
+

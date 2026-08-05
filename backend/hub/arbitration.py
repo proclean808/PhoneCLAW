@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 from .contracts import ArbitrationPolicy, BlockedReason, ModelRef
 
@@ -188,14 +188,15 @@ def arbitrate(
                 blocked_reason="BLOCKED_QUORUM_FAILURE",
                 detail="judge policy selected but no judge model was named",
             )
-        # The judge itself is a model call, wired in Phase 1B. Phase 1A records
-        # that the run reached the judge stage rather than guessing a winner.
+        # The judge itself is a model call. Phase 1B shipped the Anthropic
+        # adapter but not judge synthesis, so the run records that it reached
+        # the judge stage rather than guessing a winner.
         return Arbitration(
             resolved=False,
             branches=branches,
             blocked_reason="BLOCKED_PROVIDER_FAILURE",
             detail=(
-                f"judge {judge.key()} is not wired yet (Phase 1B); "
+                f"judge {judge.key()} is not wired yet; "
                 "raw branches preserved, no winner selected"
             ),
             clusters=cluster_branches(ok, agreement_threshold),

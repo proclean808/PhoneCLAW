@@ -13,7 +13,6 @@ The properties under test are the ADR's non-negotiables:
 """
 
 import asyncio
-import os
 from typing import AsyncIterator, List
 
 import pytest

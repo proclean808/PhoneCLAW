@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass, field
 from typing import AsyncIterator, Callable, Dict, List, Optional
 
-from .adapters import AdapterDisabled, AdapterFailure, AdapterRegistry, ModelAdapter
+from .adapters import AdapterDisabled, AdapterFailure, AdapterRegistry
 from .arbitration import Arbitration, Branch, arbitrate
 from .contracts import HubCommand, HubEvent, ModelRef, Provenance, _uid
 
@@ -143,8 +143,9 @@ class Orchestrator:
                     )
                     return
 
+                branch_stream = adapter.stream(command, model)
                 try:
-                    async for ev in adapter.stream(command, model):
+                    async for ev in branch_stream:
                         if run.cancelled:
                             return
                         # The orchestrator is the authority on graph identity.
@@ -181,6 +182,10 @@ class Orchestrator:
                             f"{type(e).__name__}: {e}",
                         )
                     )
+                finally:
+                    # Propagate closure down to the adapter and its provider
+                    # connection, including the early `return` on cancellation.
+                    await branch_stream.aclose()
 
         for i, model in enumerate(models):
             branch_id = f"br_{i}_{model.adapter_id}"

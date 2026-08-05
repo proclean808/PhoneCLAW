@@ -432,10 +432,50 @@ Constrained to extending what V1 already has:
 Not yet authorized: the desktop shell, browser workers, Expo migration work, and
 Knox Vault hardening.
 
-**Phase 1B — API-native command hub.** Shared thread UI; OpenAI, Claude, Gemini
-and local adapters; concurrent streaming; preserved individual outputs;
-cancellation; deterministic arbitration; append-only events; real authentication
-and billing telemetry.
+**Phase 1B — deterministic remote execution (authorized, Anthropic only).**
+One production remote adapter; provider-neutral request normalization;
+streaming timeout and cancellation propagation; bounded concurrency; retry
+classification with no automatic cross-provider fallback; usage and cost
+accounting; immutable provider-response evidence; approval binding and expiry
+enforcement; provider health reporting; integration tests against recorded
+protocol fixtures only.
+
+The execution state machine is normative:
+
+```
+REQUESTED → POLICY_EVALUATED → APPROVAL_REQUIRED ──→ APPROVAL_EXPIRED
+                                      ↓
+                                  APPROVED → DISPATCHING → STREAMING
+                                                              ├──→ COMPLETED
+                                                              ├──→ CANCELLED
+                                                              ├──→ PROVIDER_REJECTED
+                                                              ├──→ PROVIDER_TIMEOUT
+                                                              ├──→ TRANSPORT_FAILURE
+                                                              └──→ PROTOCOL_FAILURE
+```
+
+No terminal failure may transition to another provider unless a new, explicit
+routing decision and approval authorize it. Terminal states have no outgoing
+edges at all, which is what makes that enforceable rather than advisory.
+
+Non-negotiable invariants:
+
+- Adapters cannot assign canonical graph identity.
+- Adapters cannot create or approve capabilities.
+- Approval binds provider, model, cost ceiling, disclosure hash and request hash.
+- A changed request invalidates its approval.
+- A changed provider or model invalidates its approval.
+- Cost ceiling breach stops generation or requests renewed authorization.
+- Cancellation propagates to the provider connection and the local event stream.
+- Partial output is preserved and marked incomplete.
+- Provider HTTP success is not semantic completion.
+- Audit records redact credentials but retain enough evidence to reconstruct.
+
+Not yet authorized: OpenAI, Gemini, browser workers, desktop UI, Expo migration
+and Knox hardening, until the Anthropic path is proven end to end.
+
+**Phase 1C — remaining API-native adapters.** OpenAI and Gemini behind the same
+contract, plus the shared thread UI.
 
 **Phase 2 — isolated browser workers.** Persistent Playwright contexts;
 authenticated manual login bootstrap; browser tile streaming; accessibility-tree

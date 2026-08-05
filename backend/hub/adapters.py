@@ -94,6 +94,12 @@ class ModelAdapter(abc.ABC):
                 + (f" — set {self.credential_env}" if self.credential_env else "")
             )
 
+    def _api_key(self) -> str:
+        """Read the credential at call time. Never cached, never logged."""
+        if not self.credential_env:
+            return ""
+        return os.environ.get(self.credential_env, "").strip()
+
 
 class LocalPlannerAdapter(ModelAdapter):
     """The on-device llama.cpp planner — the V1 default reasoning path.
@@ -144,9 +150,87 @@ class _RemoteAdapter(ModelAdapter):
 
 
 class AnthropicAdapter(_RemoteAdapter):
+    """The one production remote adapter (Phase 1B).
+
+    Composes approval verification, cost metering, retry classification,
+    streaming timeout and evidence capture. Everything that can fail has a
+    named terminal state; nothing degrades to another provider.
+    """
+
     id = "anthropic"
     credential_env = "ANTHROPIC_API_KEY"
-    _models = ["claude-opus-5", "claude-sonnet-5"]
+    _models: List[str] = []   # configured, not hardcoded — see resolve_model()
+
+    def __init__(self, price_book=None, idle_timeout_s: float = 30.0,
+                 max_attempts: int = 3, client_factory=None,
+                 url: Optional[str] = None) -> None:
+        from .cost import PriceBook
+
+        self.price_book = price_book if price_book is not None else PriceBook.from_env()
+        self.idle_timeout_s = idle_timeout_s
+        self.max_attempts = max_attempts
+        self.client_factory = client_factory
+        self._url = url
+
+    def capabilities(self) -> CapabilityManifest:
+        from .providers.anthropic import resolve_model
+
+        configured = resolve_model(None)
+        return CapabilityManifest(
+            adapter_id=self.id,
+            models=[configured] if configured else [],
+            streaming=True,
+            remote=True,
+        )
+
+    def health(self) -> HealthStatus:
+        """Reports configuration state only — never probes by calling the API.
+
+        A health check that spends money is not a health check (item 9).
+        """
+        from .providers.anthropic import resolve_model
+
+        if not self.enabled():
+            return HealthStatus(adapter_id=self.id, enabled=False,
+                                detail=f"disabled — {self.credential_env} not set")
+        model = resolve_model(None)
+        if not model:
+            return HealthStatus(
+                adapter_id=self.id, enabled=True, reachable=None,
+                detail="credential set, but no default model configured "
+                       "(PF1_ANTHROPIC_MODEL) — name a model per command",
+            )
+        try:
+            self.price_book.price_for(model)
+        except Exception as e:  # noqa: BLE001
+            return HealthStatus(adapter_id=self.id, enabled=True, reachable=None,
+                                detail=f"credential set, model {model}, but unpriced: {e}")
+        return HealthStatus(adapter_id=self.id, enabled=True, reachable=None,
+                            detail=f"configured — model {model}, priced")
+
+    async def stream(self, command: HubCommand, model: ModelRef) -> AsyncIterator[HubEvent]:
+        from .remote import RemoteExecution
+
+        self._guard()
+        execution = RemoteExecution(
+            adapter=self,
+            command=command,
+            model=model,
+            price_book=self.price_book,
+            idle_timeout_s=self.idle_timeout_s,
+            max_attempts=self.max_attempts,
+            client_factory=self.client_factory,
+            url=self._url,
+        )
+        # Closing an async generator does NOT close one it delegates to, so the
+        # inner generator is closed explicitly. Without this, cancelling the
+        # branch leaves the provider connection open until garbage collection.
+        inner = execution.run()
+        try:
+            async for ev in inner:
+                yield ev
+        finally:
+            await inner.aclose()
 
 
 class OpenAIAdapter(_RemoteAdapter):

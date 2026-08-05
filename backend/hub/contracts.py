@@ -25,6 +25,8 @@ import uuid
 
 from pydantic import BaseModel, Field
 
+from .approval import CostAuthorization
+
 
 def _uid(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex}"
@@ -58,14 +60,16 @@ HubEventType = Literal[
     "TOOL_CALL",
     "TOOL_RESULT",
     "APPROVAL_REQUIRED",
+    "USAGE",            # token/cost accounting for one branch
+    "PROVIDER_EVIDENCE",  # immutable record of what the provider actually returned
     "ERROR",
     "BLOCKED",
     "CANCELLED",
     "FINAL",
 ]
 
-# Phase 1A item 7. A blocked run is a first-class terminal outcome, never an
-# empty success and never a silent degrade to another provider.
+# Phase 1A item 7, extended in Phase 1B. A blocked run is a first-class terminal
+# outcome, never an empty success and never a silent degrade to another provider.
 BlockedReason = Literal[
     "BLOCKED_PROVIDER_FAILURE",   # one or more adapters failed; no substitution made
     "BLOCKED_QUORUM_FAILURE",     # agreement threshold not reached
@@ -74,6 +78,14 @@ BlockedReason = Literal[
     "BLOCKED_POLICY_DENIED",      # policy gate refused the command
     "BLOCKED_APPROVAL_REQUIRED",  # awaiting owner approval
     "BLOCKED_UI_CHANGED",         # browser worker lost page semantics (Phase 2)
+    # --- Phase 1B terminal failures ---
+    "BLOCKED_APPROVAL_EXPIRED",     # approval aged out before dispatch
+    "BLOCKED_APPROVAL_INVALIDATED",  # request/provider/model changed after approval
+    "BLOCKED_COST_CEILING",         # authorized spend or token ceiling reached
+    "BLOCKED_PROVIDER_REJECTED",    # provider refused (auth, 4xx, content policy)
+    "BLOCKED_PROVIDER_TIMEOUT",     # no progress within the streaming idle timeout
+    "BLOCKED_TRANSPORT_FAILURE",    # connection failed or dropped
+    "BLOCKED_PROTOCOL_FAILURE",     # provider bytes did not parse as its own protocol
 ]
 
 ApprovalClass = Literal["LOW_RISK", "DISCLOSURE", "COST", "HIGH_RISK"]
@@ -159,6 +171,14 @@ class HubCommand(BaseModel):
     attachments: List[SourceReference] = Field(default_factory=list)
     envelope: Optional[CommandEnvelope] = None
     created_at: str = Field(default_factory=_now)
+
+    #: Cost authorizations keyed by ModelRef.key() ("adapter:model"). A remote
+    #: branch dispatches only when its key is present here AND the envelope
+    #: still verifies against the request about to be sent.
+    authorizations: Dict[str, "CostAuthorization"] = Field(default_factory=dict)
+
+    #: Per-command output cap. Bound into the request hash via normalization.
+    max_output_tokens: Optional[int] = None
 
     def requires_remote(self) -> bool:
         """True when any selected model is not the on-device planner.
