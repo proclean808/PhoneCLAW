@@ -1,7 +1,7 @@
 # PHONECLAW_DEX_D0 verification
 
-- Commit: `af4f9dcb7d496736cf406d42e44c29cb5fdfd622`
-- Generated: 2026-08-05T11:44:10.585589+00:00
+- Commit: `460c5f5f0b3b6f06a60062ae572d639a41a5ae02`
+- Generated: 2026-08-05T11:44:46.533186+00:00
 
 > `NOT_RUN` means no evidence exists. It is never a pass.
 
