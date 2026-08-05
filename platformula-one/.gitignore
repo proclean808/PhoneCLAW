@@ -1,0 +1,8 @@
+node_modules/
+.generated/
+
+# The repository root ignores `.env.*`, which would swallow the secret catalog.
+# It lists secret names and documentation only, never values, and is part of the
+# deployment directory contract.
+!.env.example
+.env
