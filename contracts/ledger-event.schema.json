@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://platformula.one/contracts/ledger-event.schema.json",
+  "title": "PhoneCLAW ledger event",
+  "description": "One immutable, ordered fact in the canonical SQLite ledger. Events are append-only and content-chained; correcting one means appending another, never editing history.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "eventType", "payloadJson", "schemaMajor", "schemaMinor", "createdAtEpochMillis", "eventHash"],
+  "properties": {
+    "eventId": { "type": "integer", "minimum": 1, "description": "Strictly increasing. A gap or repeat fails the projection closed." },
+    "eventType": {
+      "type": "string",
+      "description": "Closed enum. An unrecognized value is rejected, never mapped to a fallback member.",
+      "enum": [
+        "WORKSPACE_CREATED", "WORKSPACE_RENAMED",
+        "NODE_REGISTERED", "NODE_HEALTH_REPORTED", "NODE_TRUST_CHANGED",
+        "JOB_SUBMITTED", "JOB_STATUS_CHANGED",
+        "APPROVAL_REQUESTED", "APPROVAL_RESOLVED",
+        "TOPOLOGY_EDGE_ADDED", "TOPOLOGY_EDGE_REMOVED"
+      ]
+    },
+    "workspaceId": { "type": ["string", "null"] },
+    "aggregateId": { "type": ["string", "null"] },
+    "payloadJson": { "type": "string", "description": "Flat JSON object of string values. Anything richer is rejected as malformed rather than partially parsed." },
+    "schemaMajor": { "type": "integer", "description": "A major this build does not speak fails closed." },
+    "schemaMinor": { "type": "integer" },
+    "createdAtEpochMillis": { "type": "integer" },
+    "previousHash": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$" },
+    "eventHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+  }
+}

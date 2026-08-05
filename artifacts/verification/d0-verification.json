@@ -1,0 +1,35 @@
+{
+  "milestone": "PHONECLAW_DEX_D0",
+  "commit_sha": "af4f9dcb7d496736cf406d42e44c29cb5fdfd622",
+  "generated_at": "2026-08-05T11:44:10.585589+00:00",
+  "android": {
+    "debug_build": "NOT_RUN",
+    "release_build": "NOT_RUN",
+    "unit_tests": {
+      "passed": 21,
+      "failed": 0,
+      "skipped": 0
+    },
+    "instrumentation_tests": {
+      "passed": 0,
+      "failed": 0,
+      "skipped": 0,
+      "device": "NOT_RUN"
+    },
+    "lint": "NOT_RUN"
+  },
+  "invariants": {
+    "sqlite_unchanged_during_navigation": "PASS",
+    "activity_recreation_safe": "NOT_RUN",
+    "process_restoration_safe": "NOT_RUN",
+    "preview_dependency_absent": "NOT_RUN",
+    "network_initialization_absent": "NOT_RUN",
+    "unknown_event_fails_closed": "PASS"
+  },
+  "vercel": {
+    "build": "PASS",
+    "preview_url": null,
+    "production_url": null
+  },
+  "physical_s26_acceptance": "NOT_RUN"
+}

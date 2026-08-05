@@ -1,0 +1,36 @@
+name: Console (Vercel companion)
+
+# Builds and previews the web companion only. It never builds or hosts the APK,
+# and production promotion is a separate, human-approved step.
+on:
+  push:
+    branches: ["**"]
+    paths: ["apps/phoneclaw-console/**", "contracts/**", "artifacts/**"]
+  pull_request:
+    paths: ["apps/phoneclaw-console/**", "contracts/**", "artifacts/**"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/phoneclaw-console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm audit --omit=dev
+      - run: npm run build
+
+      - name: Preview deployment
+        # Only when a token is configured. Absent secret means no deploy, not a
+        # silent skip that later reads as success.
+        if: ${{ secrets.VERCEL_TOKEN != '' }}
+        run: |
+          npx vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
+          npx vercel build --token="$VERCEL_TOKEN"
+          npx vercel deploy --prebuilt --token="$VERCEL_TOKEN" | tee preview-url.txt
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

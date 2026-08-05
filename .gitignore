@@ -87,3 +87,8 @@ models/tinyllama.gguf
 credentials.json
 *.key
 .credentials
+
+# Android/Gradle build output
+apps/android-phoneclaw/**/build/
+apps/android-phoneclaw/.gradle/
+apps/android-phoneclaw/local.properties

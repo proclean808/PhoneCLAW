@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PhoneCLAW DeX Shell D0.
+
+  Deliberately minimal. No INTERNET permission: D0 initializes no network, and
+  omitting the permission makes that unenforceable-by-accident rather than a
+  convention. No foreground-service type, because D0 runs no foreground work.
+  No android:configChanges, so the app must genuinely reconstruct through
+  ordinary lifecycle behaviour instead of suppressing it.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:name=".PhoneClawApplication"
+        android:allowBackup="false"
+        android:supportsRtl="true"
+        android:label="PhoneCLAW">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:resizeableActivity="true"
+            android:launchMode="singleTask">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".control.ControlPlaneService"
+            android:exported="false" />
+
+    </application>
+</manifest>

@@ -1,0 +1,80 @@
+name: Android D0
+
+# Compiles and tests the Android shell. Never deploys anything to Vercel.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  core:
+    name: Kotlin core (JVM, no SDK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Core unit tests
+        working-directory: apps/android-phoneclaw
+        run: gradle :core:test --console=plain
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-test-results
+          path: apps/android-phoneclaw/core/build/test-results/
+
+  android:
+    name: Android build, lint, dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+
+      - name: Assemble debug
+        working-directory: apps/android-phoneclaw
+        run: |
+          gradle :app:assembleDebug --console=plain
+          mkdir -p ../../artifacts/markers && echo PASS > ../../artifacts/markers/android_debug_build.txt
+
+      - name: Assemble release
+        working-directory: apps/android-phoneclaw
+        run: |
+          gradle :app:assembleRelease --console=plain
+          echo PASS > ../../artifacts/markers/android_release_build.txt
+
+      - name: Unit tests
+        working-directory: apps/android-phoneclaw
+        run: gradle :app:testDebugUnitTest --console=plain
+
+      - name: Lint
+        working-directory: apps/android-phoneclaw
+        run: |
+          gradle :app:lintRelease --console=plain
+          echo PASS > ../../artifacts/markers/android_lint.txt
+
+      - name: Release dependency audit
+        working-directory: apps/android-phoneclaw
+        run: |
+          gradle :app:releaseDependencyAudit --console=plain
+          echo PASS > ../../artifacts/markers/release_dependency_audit.txt
+
+      - name: APK checksums
+        run: |
+          find apps/android-phoneclaw/app/build/outputs -name '*.apk' -print0 \
+            | xargs -0 -r sha256sum | tee artifacts/apk-checksums.txt
+
+      - name: Verification report
+        if: always()
+        run: python3 scripts/generate_d0_verification.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d0-verification
+          path: artifacts/

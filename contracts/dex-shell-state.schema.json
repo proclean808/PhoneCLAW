@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://platformula.one/contracts/dex-shell-state.schema.json",
+  "title": "PhoneCLAW DeX shell state",
+  "description": "The complete immutable projection the D0 shell renders. A value, not a handle: it can be discarded and rebuilt from the ledger at any moment.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["connection", "workspaces", "nodes", "jobs", "approvals", "projectionVersion"],
+  "properties": {
+    "connection": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": { "enum": ["Connecting", "Connected", "Disconnected", "IncompatibleSchema", "LedgerUnreadable"] },
+        "reason": { "type": ["string", "null"] },
+        "expectedMajor": { "type": ["integer", "null"] },
+        "receivedMajor": { "type": ["integer", "null"] },
+        "lastAcknowledgedEventId": { "type": ["integer", "null"] }
+      }
+    },
+    "lastAcknowledgedEventId": { "type": ["integer", "null"] },
+    "selectedWorkspaceId": { "type": ["string", "null"], "description": "Presentation state. Never originates from the ledger." },
+    "workspaces": { "type": "array", "items": { "type": "object" } },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "health": { "enum": ["HEALTHY", "DEGRADED", "UNREACHABLE", "UNKNOWN"], "description": "UNKNOWN is a real state, never a default used to imply health." },
+          "trust": { "enum": ["TRUSTED", "PROVISIONAL", "REVOKED", "UNKNOWN"] }
+        }
+      }
+    },
+    "jobs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "status": { "enum": ["SUBMITTED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "BLOCKED", "UNKNOWN"] }
+        }
+      }
+    },
+    "approvals": { "type": "array", "items": { "type": "object" } },
+    "topology": { "type": ["object", "null"] },
+    "projectionVersion": { "type": "integer", "minimum": 0 }
+  }
+}

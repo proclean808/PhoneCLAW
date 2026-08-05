@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://platformula.one/contracts/verification-report.schema.json",
+  "title": "PhoneCLAW D0 verification report",
+  "description": "Machine-generated. The Vercel console may display this report; it may not alter it. NOT_RUN is a first-class value and must never be rendered as a pass.",
+  "type": "object",
+  "required": ["milestone", "commit_sha", "generated_at", "android", "invariants", "vercel", "physical_s26_acceptance"],
+  "properties": {
+    "milestone": { "const": "PHONECLAW_DEX_D0" },
+    "commit_sha": { "type": "string", "minLength": 7 },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "android": {
+      "type": "object",
+      "properties": {
+        "debug_build": { "$ref": "#/$defs/outcome" },
+        "release_build": { "$ref": "#/$defs/outcome" },
+        "unit_tests": { "$ref": "#/$defs/counts" },
+        "instrumentation_tests": {
+          "allOf": [{ "$ref": "#/$defs/counts" }],
+          "properties": { "device": { "type": "string" } }
+        },
+        "lint": { "$ref": "#/$defs/outcome" }
+      }
+    },
+    "invariants": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/outcome" }
+    },
+    "vercel": {
+      "type": "object",
+      "properties": {
+        "build": { "$ref": "#/$defs/outcome" },
+        "preview_url": { "type": ["string", "null"] },
+        "production_url": { "type": ["string", "null"] }
+      }
+    },
+    "physical_s26_acceptance": { "$ref": "#/$defs/outcome" }
+  },
+  "$defs": {
+    "outcome": { "enum": ["PASS", "FAIL", "NOT_RUN"] },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "passed": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}
