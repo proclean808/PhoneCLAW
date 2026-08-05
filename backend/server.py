@@ -128,6 +128,36 @@ class PolicyEvaluation(BaseModel):
     decisions: List[PolicyDecision]
     overall: Literal["allow", "deny", "require_approval"]
 
+class RemoteDisclosure(BaseModel):
+    """What actually leaves the device, shown to the owner before they approve.
+
+    Phase 1A item 3. An approval for a remote model is not a generic yes — the
+    owner sees the provider, the destination, what is transmitted and the cost
+    ceiling. Approving one run never implies standing consent.
+    """
+
+    adapter_id: str
+    model: Optional[str] = None
+    endpoint: Optional[str] = None
+    # Byte count and a truncated preview of the outbound prompt. The full
+    # payload lives in the audit record, not here.
+    payload_bytes: int = 0
+    payload_preview: str = ""
+    attachments: List[str] = Field(default_factory=list)
+    data_leaves_device: bool = True
+
+
+class CostAuthorization(BaseModel):
+    """The spend the owner is authorizing for one run."""
+
+    estimated_cost_usd: float = 0.0
+    max_cost_usd: Optional[float] = None      # hard ceiling; run blocks if exceeded
+    estimated_tokens_in: Optional[int] = None
+    estimated_tokens_out: Optional[int] = None
+    currency: str = "USD"
+    basis: str = ""                           # how the estimate was derived
+
+
 class Approval(BaseModel):
     id: str = Field(default_factory=_uid)
     plan_id: str
@@ -138,6 +168,12 @@ class Approval(BaseModel):
     created_at: str = Field(default_factory=_now)
     resolved_at: Optional[str] = None
     resolution: Optional[Literal["approved", "denied"]] = None
+    # --- Phase 1A additions (all optional: V1 approvals predate them) ---
+    approval_class: Literal["LOW_RISK", "DISCLOSURE", "COST", "HIGH_RISK"] = "LOW_RISK"
+    disclosure: Optional[RemoteDisclosure] = None
+    cost: Optional[CostAuthorization] = None
+    run_id: Optional[str] = None
+    command_id: Optional[str] = None
 
 class ExecutionEvidence(BaseModel):
     """Client-reported evidence AFTER a real Termux gateway call.
@@ -275,6 +311,30 @@ SEED_CAPABILITIES: List[Capability] = [
         health_check={"kind": "http", "target": "/health"},
         tags=["reasoning", "local"],
     ),
+    # Phase 1A: remote model invocation is a capability like any other, so it
+    # inherits the existing registry, policy gate and approvals queue rather
+    # than getting a side channel. It is NOT the default reasoning path —
+    # `reasoning.plan` above stays local and stays default.
+    Capability(
+        id="model.invoke",
+        label="Remote model invocation",
+        description=(
+            "Send a prompt to an explicitly configured remote model adapter. "
+            "Leaves the device. Requires disclosure and cost approval."
+        ),
+        executable="hub.model_adapter",
+        args=[
+            ArgSchema(name="adapter_id", type="string",
+                      description="Adapter id, e.g. anthropic / openai / gemini"),
+            ArgSchema(name="model", type="string", required=False,
+                      description="Provider-specific model id"),
+            ArgSchema(name="prompt", type="string"),
+        ],
+        requires_approval=True,
+        verifications=[],
+        health_check={"kind": "adapter", "target": "enabled"},
+        tags=["reasoning", "remote", "risk"],
+    ),
 ]
 
 SEED_POLICY: List[PolicyRule] = [
@@ -294,6 +354,13 @@ SEED_POLICY: List[PolicyRule] = [
                reason="Health checks are read-only.", priority=100),
     PolicyRule(id="pol-allow-reasoning", match_capability="reasoning.*", effect="allow",
                reason="Local reasoning stays on-device.", priority=100),
+    # Remote inference always stops at the approvals queue. Priority 20 puts it
+    # ahead of any broad allow rule someone adds later.
+    PolicyRule(id="pol-approve-model-invoke", match_capability="model.invoke",
+               effect="require_approval",
+               reason="Remote model invocation leaves the device — owner must "
+                      "approve disclosure and cost.",
+               priority=20),
 ]
 
 SEED_PERSONAS: List[Persona] = [
@@ -480,10 +547,23 @@ class CreateApprovalRequest(BaseModel):
     capability_id: str
     args: Dict[str, Any]
     reason: str
+    approval_class: Literal["LOW_RISK", "DISCLOSURE", "COST", "HIGH_RISK"] = "LOW_RISK"
+    disclosure: Optional[RemoteDisclosure] = None
+    cost: Optional[CostAuthorization] = None
+    run_id: Optional[str] = None
+    command_id: Optional[str] = None
 
 @api.post("/approvals", response_model=Approval)
 async def create_approval(req: CreateApprovalRequest):
     ap = Approval(**req.model_dump())
+    # A remote-model approval without a disclosure would ask the owner to
+    # consent to something they cannot see. Refuse to create one.
+    if ap.capability_id == "model.invoke" and ap.disclosure is None:
+        raise HTTPException(
+            422,
+            "model.invoke approvals require a `disclosure` describing what "
+            "leaves the device.",
+        )
     await db.approvals.insert_one(ap.model_dump())
     return ap
 
@@ -580,6 +660,138 @@ async def delete_persona(persona_id: str):
     if res.deleted_count == 0:
         raise HTTPException(404, "Persona not found")
     return {"ok": True, "deleted": persona_id}
+
+# ---------------------------------------------------------------------------
+# Command hub (Phase 1A) — adrs/0001-multi-chat-command-hub.md
+# ---------------------------------------------------------------------------
+# Multi-model orchestration contracts layered onto the V1 control plane. The
+# local planner remains the default reasoning path: nothing below runs unless a
+# HubCommand explicitly names models, every remote adapter stays disabled until
+# individually configured, and no provider is ever substituted for another.
+
+import json as _json
+
+from fastapi.responses import StreamingResponse
+
+from hub.adapters import AdapterRegistry
+from hub.contracts import HubCommand, HubEvent
+from hub.orchestrator import Orchestrator
+
+_registry = AdapterRegistry()
+_orchestrator = Orchestrator(registry=_registry)
+
+
+class AdapterStatus(BaseModel):
+    adapter_id: str
+    enabled: bool
+    remote: bool
+    models: List[str]
+    detail: str
+
+
+@api.get("/hub/adapters", response_model=List[AdapterStatus])
+async def list_adapters():
+    """Every known adapter and whether it is individually configured.
+
+    Registration is not enablement — a remote adapter reports enabled=false
+    until its credential env var is set.
+    """
+    out: List[AdapterStatus] = []
+    for a in _registry.all():
+        h = a.health()
+        caps = a.capabilities()
+        out.append(AdapterStatus(adapter_id=a.id, enabled=h.enabled, remote=a.remote,
+                                 models=caps.models, detail=h.detail))
+    return out
+
+
+async def _persist_event(ev: HubEvent) -> None:
+    await db.hub_events.insert_one(ev.model_dump())
+
+
+@api.post("/hub/commands")
+async def dispatch_command(command: HubCommand):
+    """Dispatch a HubCommand, streaming HubEvents as newline-delimited JSON.
+
+    Every event is persisted as it is emitted, so an interrupted stream still
+    leaves a complete graph — including the raw per-model branches.
+    """
+    try:
+        _registry.resolve(command.models)
+    except Exception as e:
+        raise HTTPException(422, str(e))
+
+    async def gen():
+        async for ev in _orchestrator.dispatch(command):
+            await _persist_event(ev)
+            yield _json.dumps(ev.model_dump(), default=str) + "\n"
+
+    return StreamingResponse(gen(), media_type="application/x-ndjson")
+
+
+class RunSummary(BaseModel):
+    run_id: str
+    cancelled: bool
+    event_count: int
+    branches: List[Dict[str, Any]]
+    resolved: Optional[bool] = None
+    blocked_reason: Optional[str] = None
+    detail: str = ""
+
+
+@api.get("/hub/runs/{run_id}", response_model=RunSummary)
+async def get_run(run_id: str):
+    run = _orchestrator.get_run(run_id)
+    if not run:
+        raise HTTPException(404, "Run not found")
+    arb = run.arbitration
+    return RunSummary(
+        run_id=run.run_id,
+        cancelled=run.cancelled,
+        event_count=len(run.events),
+        branches=[
+            {"branch_id": b.branch_id, "model": b.model.key(), "ok": b.ok,
+             "error": b.error, "blocked_reason": b.blocked_reason}
+            for b in run.branches.values()
+        ],
+        resolved=arb.resolved if arb else None,
+        blocked_reason=arb.blocked_reason if arb else None,
+        detail=arb.detail if arb else "",
+    )
+
+
+@api.post("/hub/runs/{run_id}/cancel")
+async def cancel_run(run_id: str):
+    ok = await _orchestrator.cancel(run_id)
+    if not ok:
+        raise HTTPException(409, "Run is not cancellable (unknown or already finished)")
+    return {"ok": True, "run_id": run_id, "cancelled": True}
+
+
+@api.get("/hub/events", response_model=List[HubEvent])
+async def list_hub_events(thread_id: Optional[str] = None, run_id: Optional[str] = None,
+                          limit: int = 200):
+    """The conversation graph. Raw per-model branches are never collapsed."""
+    q: Dict[str, Any] = {}
+    if thread_id:
+        q["thread_id"] = thread_id
+    if run_id:
+        q["run_id"] = run_id
+    docs = await db.hub_events.find(q, {"_id": 0}).sort("created_at", 1).to_list(limit)
+    return [HubEvent(**d) for d in docs]
+
+
+@api.get("/hub/events/{event_id}/verify")
+async def verify_hub_event(event_id: str):
+    """Re-derive an event's hash. Detects after-the-fact payload edits."""
+    doc = await db.hub_events.find_one({"id": event_id}, {"_id": 0}) or \
+          await db.hub_events.find_one({"event_id": event_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Event not found")
+    ev = HubEvent(**doc)
+    return {"event_id": ev.event_id, "stored_hash": ev.hash,
+            "computed_hash": ev.compute_hash(), "intact": ev.verify_hash()}
+
 
 # ---------------------------------------------------------------------------
 # Preview-only PROXY endpoints for the local reference services

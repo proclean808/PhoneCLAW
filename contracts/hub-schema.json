@@ -1,0 +1,771 @@
+{
+  "$defs": {
+    "CommandEnvelope": {
+      "description": "The signed envelope described in the ADR's security boundaries.\n\nPhase 1A stores and validates the envelope but does not yet verify\n`signature` against a hardware-backed key \u2014 that is V1.1 (StrongBox/Knox).\nThe field exists now so the wire format does not change later.",
+      "properties": {
+        "approval_class": {
+          "default": "LOW_RISK",
+          "enum": [
+            "LOW_RISK",
+            "DISCLOSURE",
+            "COST",
+            "HIGH_RISK"
+          ],
+          "title": "Approval Class",
+          "type": "string"
+        },
+        "command_id": {
+          "title": "Command Id",
+          "type": "string"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expires At"
+        },
+        "issued_at": {
+          "title": "Issued At",
+          "type": "string"
+        },
+        "issuer_device": {
+          "title": "Issuer Device",
+          "type": "string"
+        },
+        "nonce": {
+          "title": "Nonce",
+          "type": "string"
+        },
+        "requested_capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requested Capabilities",
+          "type": "array"
+        },
+        "signature": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Signature"
+        },
+        "workspace_id": {
+          "title": "Workspace Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issuer_device",
+        "workspace_id"
+      ],
+      "title": "CommandEnvelope",
+      "type": "object"
+    },
+    "HubCommand": {
+      "$defs": {
+        "CommandEnvelope": {
+          "description": "The signed envelope described in the ADR's security boundaries.\n\nPhase 1A stores and validates the envelope but does not yet verify\n`signature` against a hardware-backed key \u2014 that is V1.1 (StrongBox/Knox).\nThe field exists now so the wire format does not change later.",
+          "properties": {
+            "approval_class": {
+              "default": "LOW_RISK",
+              "enum": [
+                "LOW_RISK",
+                "DISCLOSURE",
+                "COST",
+                "HIGH_RISK"
+              ],
+              "title": "Approval Class",
+              "type": "string"
+            },
+            "command_id": {
+              "title": "Command Id",
+              "type": "string"
+            },
+            "expires_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Expires At"
+            },
+            "issued_at": {
+              "title": "Issued At",
+              "type": "string"
+            },
+            "issuer_device": {
+              "title": "Issuer Device",
+              "type": "string"
+            },
+            "nonce": {
+              "title": "Nonce",
+              "type": "string"
+            },
+            "requested_capabilities": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Requested Capabilities",
+              "type": "array"
+            },
+            "signature": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Signature"
+            },
+            "workspace_id": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "issuer_device",
+            "workspace_id"
+          ],
+          "title": "CommandEnvelope",
+          "type": "object"
+        },
+        "ModelRef": {
+          "description": "A resolved reference to one adapter-backed model.",
+          "properties": {
+            "adapter_id": {
+              "title": "Adapter Id",
+              "type": "string"
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Model"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Role"
+            }
+          },
+          "required": [
+            "adapter_id"
+          ],
+          "title": "ModelRef",
+          "type": "object"
+        },
+        "SourceReference": {
+          "description": "Where a claim came from. Drives citation validation.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "url",
+                "file",
+                "tool_result",
+                "prior_event"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "locator": {
+              "title": "Locator",
+              "type": "string"
+            },
+            "retrieved_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Retrieved At"
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Title"
+            }
+          },
+          "required": [
+            "kind",
+            "locator"
+          ],
+          "title": "SourceReference",
+          "type": "object"
+        }
+      },
+      "description": "One immutable task envelope (ADR core operating model, step 1).",
+      "properties": {
+        "arbitrate": {
+          "default": "none",
+          "enum": [
+            "none",
+            "quorum",
+            "judge"
+          ],
+          "title": "Arbitrate",
+          "type": "string"
+        },
+        "attachments": {
+          "items": {
+            "$ref": "#/$defs/SourceReference"
+          },
+          "title": "Attachments",
+          "type": "array"
+        },
+        "command_id": {
+          "title": "Command Id",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "envelope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommandEnvelope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "judge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "mode": {
+          "default": "single",
+          "enum": [
+            "single",
+            "parallel",
+            "specialist",
+            "debate",
+            "pipeline",
+            "quorum",
+            "judge",
+            "shadow",
+            "fallback"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "title": "Models",
+          "type": "array"
+        },
+        "parent_event_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Event Id"
+        },
+        "preserve_individual_responses": {
+          "default": true,
+          "title": "Preserve Individual Responses",
+          "type": "boolean"
+        },
+        "prompt": {
+          "title": "Prompt",
+          "type": "string"
+        },
+        "quorum_threshold": {
+          "default": 0.5,
+          "title": "Quorum Threshold",
+          "type": "number"
+        },
+        "thread_id": {
+          "title": "Thread Id",
+          "type": "string"
+        },
+        "workspace_id": {
+          "default": "ws_default",
+          "title": "Workspace Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "title": "HubCommand",
+      "type": "object"
+    },
+    "HubEvent": {
+      "$defs": {
+        "Provenance": {
+          "description": "Per-branch provenance. Mirrors the V1 audit evidence model.",
+          "properties": {
+            "cost_usd": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Cost Usd"
+            },
+            "latency_ms": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Latency Ms"
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Model"
+            },
+            "provider": {
+              "title": "Provider",
+              "type": "string"
+            },
+            "remote": {
+              "default": false,
+              "title": "Remote",
+              "type": "boolean"
+            },
+            "tokens_in": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tokens In"
+            },
+            "tokens_out": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tokens Out"
+            }
+          },
+          "required": [
+            "provider"
+          ],
+          "title": "Provenance",
+          "type": "object"
+        },
+        "SourceReference": {
+          "description": "Where a claim came from. Drives citation validation.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "url",
+                "file",
+                "tool_result",
+                "prior_event"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "locator": {
+              "title": "Locator",
+              "type": "string"
+            },
+            "retrieved_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Retrieved At"
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Title"
+            }
+          },
+          "required": [
+            "kind",
+            "locator"
+          ],
+          "title": "SourceReference",
+          "type": "object"
+        }
+      },
+      "description": "One node in the append-only conversation graph.\n\n`hash` covers the identifying fields plus the payload, so a rewritten\npayload no longer matches its own hash. `verify_hash()` re-derives it.",
+      "properties": {
+        "actor": {
+          "title": "Actor",
+          "type": "string"
+        },
+        "blocked_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "BLOCKED_PROVIDER_FAILURE",
+                "BLOCKED_QUORUM_FAILURE",
+                "BLOCKED_INSUFFICIENT_QUORUM",
+                "BLOCKED_ADAPTER_DISABLED",
+                "BLOCKED_POLICY_DENIED",
+                "BLOCKED_APPROVAL_REQUIRED",
+                "BLOCKED_UI_CHANGED"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blocked Reason"
+        },
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "event_type": {
+          "enum": [
+            "USER_INPUT",
+            "MODEL_DELTA",
+            "TOOL_CALL",
+            "TOOL_RESULT",
+            "APPROVAL_REQUIRED",
+            "ERROR",
+            "BLOCKED",
+            "CANCELLED",
+            "FINAL"
+          ],
+          "title": "Event Type",
+          "type": "string"
+        },
+        "hash": {
+          "default": "",
+          "title": "Hash",
+          "type": "string"
+        },
+        "parent_event_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Event Id"
+        },
+        "payload": {
+          "default": null,
+          "title": "Payload"
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "source_refs": {
+          "items": {
+            "$ref": "#/$defs/SourceReference"
+          },
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "thread_id": {
+          "title": "Thread Id",
+          "type": "string"
+        },
+        "workspace_id": {
+          "title": "Workspace Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "thread_id",
+        "branch_id",
+        "run_id",
+        "actor",
+        "event_type"
+      ],
+      "title": "HubEvent",
+      "type": "object"
+    },
+    "ModelRef": {
+      "description": "A resolved reference to one adapter-backed model.",
+      "properties": {
+        "adapter_id": {
+          "title": "Adapter Id",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        }
+      },
+      "required": [
+        "adapter_id"
+      ],
+      "title": "ModelRef",
+      "type": "object"
+    },
+    "Provenance": {
+      "description": "Per-branch provenance. Mirrors the V1 audit evidence model.",
+      "properties": {
+        "cost_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Usd"
+        },
+        "latency_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latency Ms"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "remote": {
+          "default": false,
+          "title": "Remote",
+          "type": "boolean"
+        },
+        "tokens_in": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens In"
+        },
+        "tokens_out": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens Out"
+        }
+      },
+      "required": [
+        "provider"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "SourceReference": {
+      "description": "Where a claim came from. Drives citation validation.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "url",
+            "file",
+            "tool_result",
+            "prior_event"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "locator": {
+          "title": "Locator",
+          "type": "string"
+        },
+        "retrieved_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retrieved At"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        }
+      },
+      "required": [
+        "kind",
+        "locator"
+      ],
+      "title": "SourceReference",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Generated from backend/hub/contracts.py \u2014 do not edit by hand. See adrs/0001-multi-chat-command-hub.md.",
+  "title": "PlatFormula.ONE command hub contracts"
+}

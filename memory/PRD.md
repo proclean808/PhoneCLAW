@@ -1,11 +1,14 @@
 # PlatFormula.ONE — V1 (S26 Ultra Founder Assistant OS)
 
-> **Partially superseded by [ADR 0001 — Multi-Chat Command Hub](../adrs/0001-multi-chat-command-hub.md)
-> (2026-08-05).** That decision makes hosted model APIs the primary execution
-> substrate, which reverses this document's "cloud reasoning as default" being
-> out of scope, and promotes Knox from V1.1 to load-bearing. The sections below
-> still describe what is built and proven today. See the ADR's "Relationship to
-> V1" for what changes and what carries over.
+> **Extended by [ADR 0001 — Multi-Chat Command Hub](../adrs/0001-multi-chat-command-hub.md)
+> (2026-08-05, amended).** The command hub extends this architecture rather than
+> replacing it. This document's execution policy is unchanged: local planning
+> remains the default, remote models are reached only by explicit routing, and no
+> provider may silently substitute for another. Knox/StrongBox remains a V1.1
+> deliverable. **One thing here is superseded:** the mobile client moves to a
+> native Kotlin/Jetpack Compose application, so the Expo/React Native path and
+> the `expo prebuild` integration route for the Kotlin contracts below are
+> retired. See the ADR's "Relationship to V1".
 
 ## What V1 is
 A control-plane app + phone-local execution substrate. The Expo app owns

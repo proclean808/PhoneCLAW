@@ -2,6 +2,16 @@
 
 **Status: SOURCE ONLY. NOT COMPILED. NOT SHIPPED IN THE PREVIEW APK.**
 
+> **Integration path superseded by
+> [ADR 0001](../adrs/0001-multi-chat-command-hub.md) (2026-08-05, amended).**
+> The authoritative mobile target is a native Kotlin/Jetpack Compose
+> application at `apps/android-phoneclaw/`. These four contracts are to be
+> rehosted there as ordinary native modules. The "To wire this up" section
+> below — `expo prebuild` plus `expo-plugin/withPlatFormulaNative.ts` — is
+> retained as legacy migration scaffolding and is no longer the active
+> integration route. The *contracts themselves* and every non-negotiable below
+> remain in force.
+
 These files describe the native Android surface the V1 control-plane app
 needs to reach the phone's real capabilities. They are here so a native
 Android engineer (or Emergent's build pipeline, once a dev-build is issued)

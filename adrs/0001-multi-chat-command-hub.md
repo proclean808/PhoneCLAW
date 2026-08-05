@@ -1,12 +1,27 @@
 # ADR 0001 — PlatFormula.ONE Multi-Chat Command Hub
 
-- **Status:** Accepted
-- **Date:** 2026-08-05
-- **Supersedes:** parts of `memory/PRD.md` (V1 scope) — see [Relationship to V1](#relationship-to-v1)
+- **Status:** Accepted with amendments — extension of the existing PhoneClaw V1 architecture
+- **Date:** 2026-08-05 (amended 2026-08-05, 1:18 AM PT)
+- **Supersedes:** the Expo / React Native integration path for the mobile client
+- **Extends:** `memory/PRD.md` (V1) — see [Relationship to V1](#relationship-to-v1)
+
+## Normative statements
+
+These govern every phase and override anything below that reads otherwise.
+
+1. PhoneClaw's native Kotlin/Compose control plane remains authoritative.
+2. Expo and React Native integration artifacts are superseded.
+3. Local planning remains the V1 default.
+4. Remote multi-model execution is explicit and policy-governed.
+5. No provider may silently substitute for another.
+6. Existing capability, approval and audit subsystems are extended rather than replaced.
+7. StrongBox and Knox Vault hardening remain V1.1 deliverables.
+8. Browser automation is a compatibility adapter, never authoritative execution evidence.
 
 ## Decision
 
 Build a hybrid command hub, not a screen containing several chatbot websites.
+The hub extends PhoneClaw V1; it does not redefine it.
 
 ```
 ┌──────────────────────────────────────────────────────────┐
@@ -54,7 +69,25 @@ would:
 
 ## The implementation split
 
-### 1. API-native adapters — primary path
+### 1. API-native adapters — primary integration mechanism
+
+> API-native adapters are the primary integration mechanism for explicitly
+> configured remote models. They are not the default reasoning path for
+> PhoneClaw V1.
+
+The default execution policy is unchanged from V1:
+
+| Path | Posture |
+| --- | --- |
+| Local/on-device planner | default |
+| Configured cloud models | explicit task routing |
+| Parallel multi-model runs | explicit user command or policy |
+| Cross-provider fallback | disabled by default |
+| Silent substitution | prohibited |
+
+Phase 1 may build API adapters and multi-model orchestration, but their
+existence does not change the V1 default execution policy. The planner remains
+incapable of silently escalating to cloud inference.
 
 Use official APIs for OpenAI, Claude, Gemini, OpenRouter and local inference.
 OpenAI, Anthropic and Google each expose supported programmatic messaging or
@@ -107,8 +140,29 @@ record.
 
 ## Android implementation
 
-For the S26 Ultra, use a native Kotlin/Jetpack Compose shell connected to the
-same command fabric.
+**Resolved:** pure native Kotlin + Jetpack Compose is the authoritative mobile
+target. The Expo 54 / React Native implementation path is superseded. The four
+Kotlin contracts in `native-android-contracts/kotlin/` are rehosted as ordinary
+native modules inside the Compose project. `expo-plugin/withPlatFormulaNative.ts`
+becomes legacy migration scaffolding and is removed from the active integration
+path.
+
+```
+apps/android-phoneclaw/
+├── app/
+│   ├── ui/                  # Jetpack Compose
+│   ├── services/            # Accessibility, calls, foreground services
+│   ├── policy/
+│   ├── approvals/
+│   ├── audit/
+│   └── commandhub/
+├── native-contracts/
+├── termux-gateway/
+└── secure-identity/
+```
+
+No WebView or Expo shell becomes the primary control plane. Browser sessions may
+appear later as isolated compatibility workers, not as the Android foundation.
 
 ```
 PhoneClaw Android Shell
@@ -163,12 +217,35 @@ KNOX_VAULT / Secure Folder
 
 Android work profiles separate work apps and data from the personal profile,
 while Samsung Secure Folder provides a private encrypted application space.
-Knox Vault should protect cryptographic keys and session-wrap keys; it is an
-isolated subsystem with its own processor, memory and secure storage.
 
 Do not assume direct IPC between the regular profile and Secure Folder. Treat
 each as a separate node communicating through an authenticated broker using
 signed, expiring envelopes.
+
+### Identity and hardening are separate concerns
+
+Node isolation is a V1 concern. Hardware-backed hardening is a V1.1 concern.
+Conflating them would make Phase 1 wait on Knox for no reason.
+
+**V1 — node isolation (available now):**
+
+- Separate Personal and Secure Folder installations
+- Independent UID, database, credentials, daemon and node identity
+- `EncryptedSharedPreferences` or Android Keystore-backed token storage
+- Signed broker messages between nodes
+- No undocumented Secure Folder control
+
+**V1.1 — hardening (later):**
+
+- StrongBox-backed keys
+- Knox Vault-backed device identity
+- Hardware-bound session wrapping
+- Key attestation
+- Watch-mediated revocation and higher-risk approval controls
+
+Knox Vault is therefore **not a Phase 1 dependency**. It is a prerequisite for
+the hardened Phase 3 security profile, while the native command hub can operate
+earlier under the existing V1 security contract.
 
 ## Command grammar
 
@@ -270,11 +347,25 @@ Supported execution modes:
 Cross-model fallback remains disabled by default. A failed Claude request must
 not silently become a Gemini response.
 
+## Client topology
+
+Every client is subordinate to the shared protocol. The desktop application must
+not become the canonical implementation whose abstractions are then awkwardly
+forced onto Android.
+
+```
+Shared command protocol
+├── Native Android client      (authoritative control plane)
+├── Desktop/Tauri client       (net-new, subordinate)
+├── Web administration client  (net-new, subordinate)
+└── Browser-worker service     (compatibility adapter)
+```
+
 ## Recommended production stack
 
 ```
 Desktop/web shell     Next.js + React
-Android shell         Kotlin + Jetpack Compose
+Android shell         Kotlin + Jetpack Compose (authoritative)
 Desktop runtime       Tauri 2
 Control API           FastAPI or TypeScript/Fastify
 Realtime transport    WebSocket + MessagePack
@@ -326,7 +417,22 @@ Mandatory controls:
 
 ## Build sequence
 
-**Phase 1 — API-native command hub.** Shared thread UI; OpenAI, Claude, Gemini
+**Phase 1A — hub contracts inside the existing architecture (authorized).**
+Constrained to extending what V1 already has:
+
+1. Extract shared `HubCommand` and `HubEvent` contracts.
+2. Extend the current capability registry for `model.invoke`.
+3. Extend the approvals queue for remote-model disclosure and cost authorization.
+4. Add adapter interfaces without changing the active local planner.
+5. Implement concurrent streaming and cancellation.
+6. Preserve raw per-model branches in the audit/event graph.
+7. Add explicit `BLOCKED_PROVIDER_FAILURE` and `BLOCKED_QUORUM_FAILURE` states.
+8. Keep cloud adapters disabled until individually configured.
+
+Not yet authorized: the desktop shell, browser workers, Expo migration work, and
+Knox Vault hardening.
+
+**Phase 1B — API-native command hub.** Shared thread UI; OpenAI, Claude, Gemini
 and local adapters; concurrent streaming; preserved individual outputs;
 cancellation; deterministic arbitration; append-only events; real authentication
 and billing telemetry.
@@ -343,38 +449,39 @@ physical-device load, thermal and failure testing.
 
 ## Relationship to V1
 
-This ADR is a deliberate departure from the V1 scope recorded in
-`memory/PRD.md`. Four points are reversed or newly required, and each needs an
-explicit owner decision before the phase that depends on it starts.
+This ADR **extends** the V1 architecture recorded in `memory/PRD.md`. The four
+conflicts raised against the original draft are resolved as follows.
 
-**1. Cloud reasoning moves from opt-in to primary.** V1 lists "cloud reasoning
-as default" as explicitly out of scope, with the opt-in path "deliberately
-unwired", and the planner "never a cloud fallback". This ADR makes hosted APIs
-the primary execution substrate. The V1 anti-fabrication rule survives intact
-and should be carried forward verbatim: when a model's output does not parse,
-record that fact and degrade to a labeled parser rather than silently
-substituting another provider. The new `Fallback` mode preserves this — it is
-disabled by default and requires explicit primary failure.
+**1. Cloud reasoning stays non-default. (Corrected.)** The original draft made
+hosted APIs the primary execution substrate, inverting V1's stance. That
+inversion is withdrawn. Local/on-device planning remains the V1 default; remote
+models are reached only by explicit task routing, and parallel multi-model runs
+only by explicit user command or policy. The V1 anti-fabrication rule carries
+forward verbatim: when a model's output does not parse, record that fact and
+degrade to a labeled parser rather than silently substituting another provider.
+Cross-provider fallback is disabled by default and requires explicit primary
+failure.
 
-**2. Knox is promoted from V1.1 to load-bearing.** `native-android-contracts/README.md`
-states there is "no Knox StrongBox glue in V1" and that auth tokens live in
-`EncryptedSharedPreferences`, with StrongBox "slated for V1.1". Phase 3 here
-depends on Knox-backed device identity and Knox Vault key protection. That V1.1
-work is a prerequisite for Phase 3, not a parallel track.
+**2. Knox is not a Phase 1 dependency. (Corrected.)** The original draft
+conflated node identity with hardware hardening.
+`native-android-contracts/README.md` is right that V1 uses
+`EncryptedSharedPreferences` with StrongBox "slated for V1.1". Node isolation —
+separate installations, independent UID and database, signed broker messages —
+is available under the existing V1 security contract and is what the command hub
+needs. StrongBox and Knox Vault remain V1.1 deliverables and gate only the
+hardened Phase 3 security profile.
 
-**3. The Android shell stack changes.** The existing client is Expo 54 /
-expo-router / React Native 0.81.5, and the Kotlin contracts in
-`native-android-contracts/` are written to be merged into an
-`expo prebuild`-generated project via `expo-plugin/withPlatFormulaNative.ts`.
-This ADR specifies a native Kotlin/Jetpack Compose shell. Those are different
-targets. Either the existing contracts get rehosted in a pure-Compose app — at
-which point the Expo config plugin stops being the integration path — or the
-Compose "shell" is scoped to new surfaces while the Expo app remains the
-control plane. This is unresolved and blocks Phase 3 planning.
+**3. The Android target is resolved: native Kotlin/Compose. (Settled.)** The
+Compose application is the authoritative control plane. The four Kotlin
+contracts are rehosted as ordinary native modules under
+`apps/android-phoneclaw/`; `withPlatFormulaNative.ts` is retired from the active
+integration path and kept only as legacy migration scaffolding. Expo is no
+longer an architectural dependency. This unblocks Phase 3 planning.
 
-**4. The desktop shell is new.** V1 has no desktop target. Next.js + React and
-Tauri 2 are additive, so this conflicts with nothing, but it is net-new surface
-area rather than a migration.
+**4. The desktop shell is net-new and subordinate. (Confirmed.)** V1 has no
+desktop target, so this conflicts with nothing. It sits under the shared command
+protocol alongside the Android client and must not become the canonical
+implementation.
 
 **What carries over cleanly.** The V1 capability registry, policy rules,
 approvals queue and append-only audit records map directly onto this ADR's
@@ -389,7 +496,10 @@ provenance". Phase 1 should extend these rather than replace them.
 ## Bottom line
 
 The viable product is one conversation and command fabric controlling multiple
-real model sessions, with APIs as the execution substrate and isolated
-browser/app containers as compatibility adapters. That architecture creates the
-PromptQL reciprocal being targeted: one human, multiple simultaneous models,
-shared threads, deterministic orchestration and redistribution-ready outputs.
+real model sessions, with API adapters as the integration mechanism for
+explicitly configured remote models and isolated browser/app containers as
+compatibility adapters. Local planning remains the default path. That
+architecture creates the PromptQL reciprocal being targeted: one human, multiple
+simultaneous models, shared threads, deterministic orchestration and
+redistribution-ready outputs — layered onto PhoneClaw V1 rather than replacing
+it.
