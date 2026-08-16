@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { seal, unseal, type SealedEnvelope } from './seal';
 import {
   ArenaError,
@@ -28,12 +28,18 @@ import {
   type ChannelSignal,
   type DisclosureRecord,
   type HandoffRecord,
+  type BlindedCandidate,
+  type CandidateAssignment,
+  type JudgeBallot,
+  type JudgingRoundRecord,
+  candidateLabel,
 } from '@/lib/contracts';
 
 const MODULE_ID = 'M02_ARENA_CONTROL_PLANE';
 const M10 = 'M10_PLATFORMULA_TOOL_SKILL_LAYER';
 const M08 = 'M08_REALTIME_MEDIA_PHONE';
 const M09 = 'M09_EXTERNAL_CHANNEL_ADAPTERS';
+const M07 = 'M07_DEBATE_JUDGING';
 
 type ErrorCodeName = ConstructorParameters<typeof ArenaError>[0];
 
@@ -100,6 +106,7 @@ export function materialize(events: readonly EpisodeEvent[]): Episode {
     channel_signals: [],
     disclosures: [],
     handoffs: [],
+    judging: [],
     stop_conditions: (shell.stop_conditions as Episode['stop_conditions']) ?? {
       max_rounds: 3,
       max_wall_clock_seconds: 3600,
@@ -531,6 +538,62 @@ export function materialize(events: readonly EpisodeEvent[]): Episode {
           (h) => h.handoff_id === String(p.handoff_id),
         );
         if (handoff) handoff.accepted = true;
+        break;
+      }
+
+      case 'JUDGING_OPENED': {
+        episode.judging.push({
+          judging_id: String(p.judging_id),
+          round_id: String(p.round_id),
+          blinded: Boolean(p.blinded),
+          status: 'OPEN',
+          judge_ids: (p.judge_ids ?? []) as string[],
+          candidates: (p.candidates ?? []) as BlindedCandidate[],
+          sealed_assignment: p.sealed_assignment as JudgingRoundRecord['sealed_assignment'],
+          assignment_commitment: String(p.assignment_commitment),
+          opened_at: event.occurred_at,
+          opened_sequence: event.sequence,
+          opened_by: event.actor,
+          closed_at: null,
+          revealed_at: null,
+          assignments: [],
+          ballots: [],
+        });
+        break;
+      }
+      case 'BALLOT_CAST': {
+        const judging = episode.judging.find((j) => j.judging_id === String(p.judging_id));
+        if (judging) {
+          judging.ballots.push({
+            ballot_id: String(p.ballot_id),
+            round_id: judging.round_id,
+            judge_id: String(p.judge_id),
+            candidate_ref: String(p.candidate_ref),
+            factual: Number(p.factual),
+            deliberation: Number(p.deliberation),
+            entertainment: Number(p.entertainment),
+            rationale: String(p.rationale ?? ''),
+            cast_at: event.occurred_at,
+            cast_sequence: event.sequence,
+          });
+        }
+        break;
+      }
+      case 'JUDGING_CLOSED': {
+        const judging = episode.judging.find((j) => j.judging_id === String(p.judging_id));
+        if (judging) {
+          judging.status = 'CLOSED';
+          judging.closed_at = event.occurred_at;
+        }
+        break;
+      }
+      case 'JUDGING_REVEALED': {
+        const judging = episode.judging.find((j) => j.judging_id === String(p.judging_id));
+        if (judging) {
+          judging.status = 'REVEALED';
+          judging.revealed_at = event.occurred_at;
+          judging.assignments = (p.assignments ?? []) as CandidateAssignment[];
+        }
         break;
       }
 
@@ -1389,6 +1452,196 @@ export class ArenaEngine {
         );
         return;
 
+      case 'OPEN_JUDGING': {
+        this.assertAuthorizedModerator(actor);
+        const round = this.requireCurrentRound();
+        if (this.episode.judging.some((j) => j.round_id === round.round_id)) {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            `round ${round.round_id} already has a judging panel`,
+            M07,
+          );
+        }
+
+        // Candidates come from what each seat actually said this round. A seat
+        // with nothing published has nothing to judge.
+        const sources = this.episode.turns
+          .filter((t) => t.round_id === round.round_id && !t.superseded)
+          .reduce<Map<string, string>>((acc, turn) => {
+            acc.set(turn.seat_id, turn.text);
+            return acc;
+          }, new Map());
+
+        if (sources.size < 2) {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            `judging needs at least two candidates, found ${sources.size}`,
+            M07,
+          );
+        }
+
+        // Shuffle. The permutation is generated once here and sealed, so replay
+        // reads it rather than regenerating it — a reducer that called an RNG
+        // would not be deterministic.
+        const entries = [...sources.entries()];
+        for (let i = entries.length - 1; i > 0; i -= 1) {
+          const j = randomInt(i + 1);
+          [entries[i], entries[j]] = [entries[j], entries[i]];
+        }
+
+        const candidates: BlindedCandidate[] = [];
+        const assignments: CandidateAssignment[] = [];
+        entries.forEach(([seatId, text], index) => {
+          const ref = candidateLabel(index);
+          // Note what is NOT constructed here: no object carrying both the ref
+          // and the seat ever enters `candidates`.
+          candidates.push({ candidate_ref: ref, text });
+          assignments.push({ candidate_ref: ref, seat_id: seatId });
+        });
+
+        const { envelope, commitment } = seal(JSON.stringify(assignments));
+
+        this.emit(
+          'JUDGING_OPENED',
+          actor,
+          {
+            judging_id: String(
+              payload.judging_id ?? `${this.episode.episode_id}-judging-${round.round_id}`,
+            ),
+            round_id: round.round_id,
+            blinded: payload.blinded === false ? false : true,
+            judge_ids: (payload.judge_ids ?? []) as string[],
+            candidates,
+            sealed_assignment: envelope,
+            assignment_commitment: commitment,
+          },
+          cid,
+        );
+        return;
+      }
+
+      case 'CAST_BALLOT': {
+        const judging = this.requireJudging(payload.judging_id);
+        if (judging.status !== 'OPEN') {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            `judging ${judging.judging_id} is ${judging.status}`,
+            M07,
+          );
+        }
+        // A ballot naming a seat would defeat the blind, so it is refused
+        // rather than quietly ignored.
+        if (payload.seat_id !== undefined) {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            'a ballot must score a candidate_ref, never a seat_id; naming a seat would defeat the blind',
+            M07,
+          );
+        }
+        const candidateRef = String(payload.candidate_ref ?? '');
+        if (!judging.candidates.some((c) => c.candidate_ref === candidateRef)) {
+          throw new ArenaError(
+            'NOT_FOUND',
+            `unknown candidate ${candidateRef}`,
+            M07,
+          );
+        }
+        const judgeId = String(payload.judge_id ?? actor.actor_id);
+        if (judging.judge_ids.length > 0 && !judging.judge_ids.includes(judgeId)) {
+          throw new ArenaError(
+            'NOT_AUTHORIZED',
+            `${judgeId} is not on the panel for ${judging.judging_id}`,
+            M07,
+          );
+        }
+        if (
+          judging.ballots.some(
+            (b) => b.judge_id === judgeId && b.candidate_ref === candidateRef,
+          )
+        ) {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            `${judgeId} already scored ${candidateRef}`,
+            M07,
+          );
+        }
+        const score = (name: 'factual' | 'deliberation' | 'entertainment'): number => {
+          const value = Number(payload[name]);
+          if (!Number.isFinite(value) || value < 0 || value > 10) {
+            throw new ArenaError(
+              'CONTRACT_VIOLATION',
+              `${name} must be a number between 0 and 10`,
+              M07,
+            );
+          }
+          return value;
+        };
+
+        this.emit(
+          'BALLOT_CAST',
+          actor,
+          {
+            ballot_id: String(
+              payload.ballot_id ?? `${judging.judging_id}-b${judging.ballots.length + 1}`,
+            ),
+            judging_id: judging.judging_id,
+            judge_id: judgeId,
+            candidate_ref: candidateRef,
+            factual: score('factual'),
+            deliberation: score('deliberation'),
+            entertainment: score('entertainment'),
+            rationale: String(payload.rationale ?? ''),
+          },
+          cid,
+        );
+        return;
+      }
+
+      case 'CLOSE_JUDGING': {
+        this.assertAuthorizedModerator(actor);
+        const judging = this.requireJudging(payload.judging_id);
+        if (judging.status !== 'OPEN') {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            `judging ${judging.judging_id} is already ${judging.status}`,
+            M07,
+          );
+        }
+        this.emit('JUDGING_CLOSED', actor, { judging_id: judging.judging_id }, cid);
+        return;
+      }
+
+      case 'REVEAL_JUDGING': {
+        this.assertAuthorizedModerator(actor);
+        const judging = this.requireJudging(payload.judging_id);
+        // Reveal only after close: unblinding while ballots can still be cast
+        // would let a judge score with identities in hand.
+        if (judging.status === 'OPEN') {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            `cannot reveal ${judging.judging_id} while judging is still OPEN; close it first`,
+            M07,
+          );
+        }
+        if (judging.status === 'REVEALED') {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            `judging ${judging.judging_id} is already revealed`,
+            M07,
+          );
+        }
+        const assignments = JSON.parse(
+          unseal(judging.sealed_assignment as SealedEnvelope, judging.assignment_commitment),
+        ) as CandidateAssignment[];
+        this.emit(
+          'JUDGING_REVEALED',
+          actor,
+          { judging_id: judging.judging_id, assignments },
+          cid,
+        );
+        return;
+      }
+
       case 'INGRESS_CHANNEL_PARTICIPANT': {
         // M09 gate 1. An adapter asserts an identity; the Arena decides whether
         // that is a new Participant or one it already knows. The adapter never
@@ -1887,6 +2140,15 @@ export class ArenaEngine {
         );
       }
     }
+  }
+
+  private requireJudging(judgingId: unknown): JudgingRoundRecord {
+    const id = String(judgingId ?? '');
+    const judging = this.episode.judging.find((j) => j.judging_id === id);
+    if (!judging) {
+      throw new ArenaError('NOT_FOUND', `unknown judging round ${id}`, M07);
+    }
+    return judging;
   }
 
   private requireBinding(channel: unknown, externalIdHash: unknown): ChannelBinding {

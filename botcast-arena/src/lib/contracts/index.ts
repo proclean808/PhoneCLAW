@@ -12,4 +12,5 @@ export * from './events';
 export * from './evidence';
 export * from './tools';
 export * from './channels';
+export * from './judging';
 export * from './modules';

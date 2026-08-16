@@ -70,6 +70,12 @@ export const EventType = z.enum([
   'RECORDING_DISCLOSURE_RECORDED',
   'PARTICIPANT_HANDOFF_STARTED',
   'PARTICIPANT_HANDOFF_ACCEPTED',
+  // M07 blinded judging. The assignment map is sealed at open and only
+  // opened at reveal, so no reader before reveal can unblind the panel.
+  'JUDGING_OPENED',
+  'BALLOT_CAST',
+  'JUDGING_CLOSED',
+  'JUDGING_REVEALED',
   'FAILURE_SURFACED',
   // Correction authority chain. CORRECTION_PROPOSED changes no derived state.
   'CORRECTION_PROPOSED',
@@ -144,6 +150,10 @@ export const CommandType = z.enum([
   'RECORD_MINORITY_REPORT',
   'ENGAGE_KILL_SWITCH',
   'RELEASE_KILL_SWITCH',
+  'OPEN_JUDGING',
+  'CAST_BALLOT',
+  'CLOSE_JUDGING',
+  'REVEAL_JUDGING',
   'INGRESS_CHANNEL_PARTICIPANT',
   'DISCONNECT_CHANNEL_PARTICIPANT',
   'IMPORT_CHANNEL_SIGNAL',

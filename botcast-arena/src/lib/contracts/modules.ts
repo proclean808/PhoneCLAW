@@ -321,38 +321,54 @@ export const MODULE_MATRIX: ModuleRecord[] = [
   {
     module_id: 'M07_DEBATE_JUDGING',
     name: 'Joust / Gauntlet Debate and Evaluation Engine',
-    version: '0.2.0',
+    version: '1.0.0',
     status: 'IN_PROGRESS',
-    artifact_refs: ['src/lib/arena/engine.ts'],
+    artifact_refs: [
+      'src/lib/contracts/judging.ts',
+      'src/lib/arena/judging-view.ts',
+      'src/lib/arena/engine.ts',
+    ],
     acceptance_results: [
       {
         gate: 'Initial answers remain sealed until protocol permits reveal',
         status: 'PASS',
-        evidence: `${T}: reveal before CLAIM_EXTRACTION returns SEALED_ROUND_VIOLATION; events API redacts`,
-        evidence_refs: ['tests/acceptance.test.ts'],
-      },
-      {
-        gate: 'Consensus is not required; minority report survives synthesis',
-        status: 'PASS',
-        evidence: `${T}: minority report present after FINAL_ANSWERS`,
-        evidence_refs: ['tests/acceptance.test.ts'],
-      },
-      {
-        gate: 'Scores remain independently inspectable',
-        status: 'PASS',
         evidence:
-          'tests/integrity.test.ts: ScoreCard keeps factual/deliberation/entertainment separate and carries no aggregate field',
-        evidence_refs: ['tests/integrity.test.ts'],
+          'tests/acceptance.test.ts and tests/sealed-leak.test.ts: the plaintext never enters the ledger; a run-unique sentinel is absent from every observable surface including Postgres rows before reveal',
+        evidence_refs: ['tests/acceptance.test.ts', 'tests/sealed-leak.test.ts'],
       },
       {
         gate: 'Formal judging can hide model identity and shuffle candidate order',
-        status: 'NOT_STARTED',
-        evidence: 'Blinded judging engine not implemented',
-        evidence_refs: [],
+        status: 'PASS',
+        evidence:
+          'tests/judging.test.ts: the panel view is constructed from candidate_ref and text only (asserted to have exactly two fields), every seat id / persona id / display name / provider / model term is absent from it, the label-to-seat map is sealed in the ledger until reveal, a ballot naming a seat is refused, and candidate order varies across 12 runs',
+        evidence_refs: ['tests/judging.test.ts'],
+      },
+      {
+        gate: 'Consensus is not required',
+        status: 'PASS',
+        evidence:
+          'tests/judging.test.ts: judges score independently and disagreeing ballots both survive; no consensus step exists',
+        evidence_refs: ['tests/judging.test.ts'],
+      },
+      {
+        gate: 'Minority report survives final synthesis',
+        status: 'PASS',
+        evidence: 'tests/acceptance.test.ts: a minority report is present after FINAL_ANSWERS',
+        evidence_refs: ['tests/acceptance.test.ts'],
+      },
+      {
+        gate: 'Scores remain independently inspectable rather than collapsed into one opaque number',
+        status: 'PASS',
+        evidence:
+          'tests/integrity.test.ts: ScoreCard carries no aggregate field; tests/judging.test.ts: per-seat summaries expose three separate means and no total',
+        evidence_refs: ['tests/integrity.test.ts', 'tests/judging.test.ts'],
       },
     ],
     known_limitations: [
-      'Automated judging depends on M04 reaching PASS; no judge seat runs yet.',
+      'Judges are identified by id and score by hand or by API call; no automated judge seat runs, because that depends on M04 provider completions.',
+      'Candidates are drawn from published turns of the round. Position-swapped judging from the M07 protocol list is not implemented.',
+      'Blinding hides identity from the panel view and the ledger before reveal. It cannot hide an identity a seat discloses inside its own answer text — that is a content problem, not a plumbing one.',
+      'Judging requires BOTCAST_SEAL_KEY; without it OPEN_JUDGING is refused rather than storing the assignment in clear.',
     ],
     open_objections: [],
   },

@@ -1,6 +1,6 @@
 {
-  "run_id": "53adbcd4-b6be-49ad-ac3b-9e1839c7f4c6",
-  "attested_at": "2026-08-16T14:02:22.624Z",
+  "run_id": "dadb0c83-b0ff-4aef-8acc-f7f43414aff6",
+  "attested_at": "2026-08-16T14:48:42.632Z",
   "tree": {
     "algorithm": "sha256-merkle-v1",
     "roots": [
@@ -9,17 +9,17 @@
       "contracts",
       "scripts"
     ],
-    "source_root": "620fc3db57135899c51427df11638e7fa14fb61a114fe38ba86934639d0e58d5",
-    "artifacts_root": "923e4e95603b908a8f8df7efb946954348c8fa98fcdf99413b2d3d8fbe3b0c79",
-    "file_count": 48
+    "source_root": "8c62726b8be1c78c2cf4908fe1b7b1c11a64e62bb956b272964531daf595ccea",
+    "artifacts_root": "1fb6c1b8a2271e437ded37ed0a8972a3d93880720a88c0e4c1e22f38975bcd6f",
+    "file_count": 51
   },
-  "commit_informational": "b0b33e525c40e4f5ae56fc6619c9214e83dbd685",
+  "commit_informational": "ac29efa61ba2ca25525821b67164896f41ab13e4",
   "node_version": "v22.22.2",
   "suites": [
     {
-      "command": "npx tsx --test tests/acceptance.test.ts tests/channels.test.ts tests/integrity.test.ts tests/postgres.test.ts tests/replay.test.ts tests/sealed-leak.test.ts tests/tools.test.ts",
-      "tests": 99,
-      "pass": 99,
+      "command": "npx tsx --test tests/acceptance.test.ts tests/channels.test.ts tests/integrity.test.ts tests/judging.test.ts tests/postgres.test.ts tests/replay.test.ts tests/sealed-leak.test.ts tests/tools.test.ts",
+      "tests": 113,
+      "pass": 113,
       "fail": 0,
       "skipped": 0
     }
@@ -28,8 +28,10 @@
     "tests/acceptance.test.ts": "c08551d478a55b47564198f6714e9d51fba886d893499dc3b3cf99dfeba2265a",
     "tests/channels.test.ts": "08ee8f2b5a489b03307da7d96bbeb52bb903e21c830e31d068391e8c945a6e30",
     "tests/integrity.test.ts": "d9655b1ae0305c41a09651fb171605310c240b8716fa1a40fd71bfe1b674208e",
+    "tests/judging.test.ts": "f35b0e575139374c1c49839c4b8d7e6f86f72e1c2b1e1e2b12f52c3da8da7955",
     "tests/postgres.test.ts": "3e0279a86e12a8f70f8178d8a19763ccc20c1b03c398d2715215fe5b6621bd05",
     "tests/replay.test.ts": "f6ff09523183e62b5e76babf7678130c2e18cd996ab8cab15f2c143e85544d77",
+    "tests/sealed-leak.test.ts": "a3c837bd44f01b486ef6aedc9fd95ad326e5388f9f16a83333018f90b0bb6a75",
     "tests/tools.test.ts": "f4cc0d66c2682b304d72b767ecef3a1b167800237ba24af5983ef7b35cd4b054"
   }
 }

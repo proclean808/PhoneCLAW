@@ -3,6 +3,7 @@ import { Actor, Id, Iso8601, Sequence } from './primitives';
 import { DerivedSeat } from './persona';
 import { A2AAgentRecord, ToolDescriptor, ToolInvocation } from './tools';
 import { ChannelBinding, ChannelSignal, DisclosureRecord, HandoffRecord } from './channels';
+import { JudgingRoundRecord } from './judging';
 
 /**
  * M02_ARENA_CONTROL_PLANE contracts — the authoritative episode.
@@ -217,6 +218,8 @@ export const Episode = z.object({
   channel_signals: z.array(ChannelSignal).default([]),
   disclosures: z.array(DisclosureRecord).default([]),
   handoffs: z.array(HandoffRecord).default([]),
+  /** M07: blinded judging rounds, sealed until revealed. */
+  judging: z.array(JudgingRoundRecord).default([]),
   stop_conditions: StopConditions,
   /** Kill switches, per M02 build list. Engaged switches fail closed. */
   kill_switches: z
