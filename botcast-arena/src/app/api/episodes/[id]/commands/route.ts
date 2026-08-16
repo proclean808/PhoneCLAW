@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { ArenaError, Command } from '@/lib/contracts';
-import { getEngine } from '@/lib/arena/store';
+import { executeCommand } from '@/lib/arena/service';
 import { respondToError } from '../../../_respond';
 
 export const dynamic = 'force-dynamic';
@@ -15,9 +15,7 @@ export const runtime = 'nodejs';
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
-    const engine = getEngine(id);
-    const body = await request.json().catch(() => null);
-    const parsed = Command.safeParse(body);
+    const parsed = Command.safeParse(await request.json().catch(() => null));
     if (!parsed.success) {
       throw new ArenaError(
         'CONTRACT_VIOLATION',
@@ -26,8 +24,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         { issues: parsed.error.issues },
       );
     }
-    const events = engine.execute(parsed.data);
-    return NextResponse.json({ ok: true, events, episode: engine.state() });
+    const outcome = await executeCommand(id, parsed.data);
+    return NextResponse.json({
+      ok: true,
+      replayed: outcome.replayed,
+      events: outcome.events,
+      episode: outcome.episode,
+    });
   } catch (error) {
     return respondToError(error);
   }

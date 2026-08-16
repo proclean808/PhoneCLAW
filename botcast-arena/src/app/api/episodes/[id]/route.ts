@@ -1,21 +1,21 @@
 import { NextResponse } from 'next/server';
-import { getEngine } from '@/lib/arena/store';
-import { findPersona } from '@/lib/arena/personas';
+import { getEpisodeState } from '@/lib/arena/service';
 import { respondToError } from '../../_respond';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
+/**
+ * Authoritative episode state.
+ *
+ * Seat display names and disclosure text come from each seat's immutable
+ * snapshot, so this response needs no persona-registry lookup — and stays
+ * correct even if a persona has since been edited or removed.
+ */
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
-    const engine = getEngine(id);
-    const state = engine.state();
-    // Personas ride along so the UI can name seats without a second round trip.
-    const personas = state.seats
-      .map((seat) => findPersona(seat.persona_id))
-      .filter((p): p is NonNullable<typeof p> => Boolean(p));
-    return NextResponse.json({ ok: true, episode: state, personas });
+    return NextResponse.json({ ok: true, episode: await getEpisodeState(id) });
   } catch (error) {
     return respondToError(error);
   }

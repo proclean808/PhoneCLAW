@@ -19,7 +19,7 @@ export const PERSONA_ROSTER: PersonaPack[] = [
       temperament: 'Precise, brisk, unbothered by pressure.',
       voice_notes: 'Short sentences. No hedging theater.',
     },
-    identity_refs: { accent_color: '#4f8ff7' },
+    identity_refs: { accent_color: '#4f8ff7', voice_profile_ref: 'voice.vector.v1' },
     allowed_tools: [],
     memory_policy: 'EPISODE_ONLY',
     disclosure_text:

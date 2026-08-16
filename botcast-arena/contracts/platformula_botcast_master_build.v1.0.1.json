@@ -1,0 +1,809 @@
+{
+  "schema_version": "1.0.1",
+  "artifact": {
+    "name": "BotCast Arena / Platformula.ONE Modular Build Contract",
+    "artifact_type": "master_build_handoff",
+    "generated_at": "2026-08-15T20:36:00-07:00",
+    "status": "PLANNING_COMPLETE_PENDING_REVIEW",
+    "source_of_truth_intent": "Compose proven infrastructure and build only the proprietary BotCast/Platformula control plane and experience.",
+    "last_corrected_at": "2026-08-15T21:02:00-07:00",
+    "version_note": "v1.0.1 fixes deterministic replay: SEAT_ASSIGNED now carries the full immutable seat snapshot required to reconstruct historical state from the event log alone.",
+    "content_sha256": "63630c4df02adf8bdaa902eb0149ce9666d1a620f39c88a45c1e65a471751f15"
+  },
+  "brand_and_scope": {
+    "primary_platform": "Platformula.ONE",
+    "primary_product": "BotCast Arena",
+    "edge_research_brand": "AlphaBetaBots",
+    "six_phone_variant": "6 Stack",
+    "six_stack_scope_rule": "6 Stack names only the six-phone build/version and never replaces AlphaBetaBots as the primary brand identity.",
+    "non_goals_for_launch": [
+      "Rebuild a general-purpose LLM gateway",
+      "Rebuild SIP/PSTN media infrastructure",
+      "Rebuild a generic multi-model chat UI from scratch",
+      "Make Discord the source of truth",
+      "Make Abacus the authoritative Arena runtime",
+      "Block BotCast launch on completion of the 6 Stack phone mesh"
+    ]
+  },
+  "architecture_principles": [
+    "Buy/rent/borrow commodity substrate; build differentiation.",
+    "BotCast owns authoritative episode state.",
+    "External platforms are adapters, never alternate realities.",
+    "Model/provider identity is replaceable; Persona and Seat identity are stable.",
+    "No silent provider fallback when model identity matters.",
+    "No fake telemetry, fake integrations, or inferred success.",
+    "Every material action is attributable and replayable.",
+    "Phone callers, humans, remote agents, and models become first-class Participants.",
+    "Floor control is deterministic even when model outputs are nondeterministic.",
+    "Consensus is optional; minority reports are preserved.",
+    "Local models are first-class seats and fail closed when unavailable.",
+    "Event replay must reconstruct authoritative episode state from the ordered event log alone; no seed roster, mutable registry, or external lookup may be required for historical state reconstruction."
+  ],
+  "module_sequence": [
+    "M01_CANONICAL_CONTRACTS",
+    "M02_ARENA_CONTROL_PLANE",
+    "M03_SHARED_ROOM_UI",
+    "M04_MODEL_GATEWAY",
+    "M05_PERSONA_SEAT_REGISTRY",
+    "M06_EVIDENCE_LEDGER",
+    "M07_DEBATE_JUDGING",
+    "M08_REALTIME_MEDIA_PHONE",
+    "M09_EXTERNAL_CHANNEL_ADAPTERS",
+    "M10_PLATFORMULA_TOOL_SKILL_LAYER",
+    "M11_PERSISTENCE_AND_PROJECT_MEMORY",
+    "M12_DEPLOYMENT_OBSERVABILITY",
+    "M13_EDGE_OPTIONAL_6STACK",
+    "M14_MASTER_HANDOFF"
+  ],
+  "modules": {
+    "M01_CANONICAL_CONTRACTS": {
+      "name": "Canonical Contracts and Schemas",
+      "objective": "Freeze interfaces before implementation so commodity substrates can be swapped without rewriting BotCast semantics.",
+      "build": [
+        "Episode schema",
+        "Participant schema",
+        "Persona Pack schema",
+        "Seat schema",
+        "Room/Round schema",
+        "Floor lease schema",
+        "Claim/Evidence/Challenge schema",
+        "Vote/Judge/Score schema",
+        "Channel event schema",
+        "Provider/model adapter contract",
+        "Tool/MCP/A2A capability contract",
+        "Recording/broadcast metadata contract",
+        "Error/fail-closed contract"
+      ],
+      "dependencies": [],
+      "acceptance_gate": [
+        "Every downstream module can consume the contracts without importing another module's internal implementation.",
+        "Event replay from a recorded event stream recreates identical derived episode state.",
+        "No provider-specific field is required in the canonical Persona or Episode object.",
+        "SEAT_ASSIGNED carries the complete immutable Seat snapshot required for replay.",
+        "Replay from empty state reconstructs the complete seat roster without seed-roster or registry lookups."
+      ],
+      "handoff": {
+        "to": [
+          "M02_ARENA_CONTROL_PLANE",
+          "M03_SHARED_ROOM_UI",
+          "M04_MODEL_GATEWAY",
+          "M05_PERSONA_SEAT_REGISTRY",
+          "M06_EVIDENCE_LEDGER",
+          "M08_REALTIME_MEDIA_PHONE",
+          "M09_EXTERNAL_CHANNEL_ADAPTERS"
+        ],
+        "payload": [
+          "schemas",
+          "OpenAPI contracts",
+          "event taxonomy",
+          "error taxonomy"
+        ]
+      },
+      "event_contracts": {
+        "SEAT_ASSIGNED": {
+          "event_type": "SEAT_ASSIGNED",
+          "purpose": "Create an episode-specific Seat as a fully replayable event.",
+          "required_payload": {
+            "seat": {
+              "seat_id": "uuid",
+              "episode_id": "uuid",
+              "persona_id": "uuid",
+              "persona_version": "string",
+              "participant_id": "uuid|null",
+              "provider_id": "string",
+              "model_id": "string",
+              "model_version": "string|null",
+              "provider_account_ref": "string|null",
+              "memory_scope": "object",
+              "tool_scope": "object",
+              "channel_presence": "object",
+              "voice_profile_ref": "string|null",
+              "visual_identity_ref": "string|null",
+              "capabilities": "object",
+              "policy_version": "string",
+              "created_at": "date-time"
+            }
+          },
+          "immutability_rule": "The SEAT_ASSIGNED payload is immutable historical state. Later rebinding, scope changes, deactivation, or replacement must emit new events.",
+          "follow_on_events": [
+            "SEAT_REBOUND",
+            "SEAT_SCOPE_CHANGED",
+            "SEAT_DEACTIVATED",
+            "SEAT_REPLACED"
+          ],
+          "replay_invariant": "A reducer initialized with empty state must reconstruct the complete historical seat roster from ordered events without consulting a seed roster or mutable registry."
+        }
+      }
+    },
+    "M02_ARENA_CONTROL_PLANE": {
+      "name": "BotCast Arena Control Plane",
+      "objective": "Own the authoritative live Episode independent of UI, model vendor, phone provider, or social channel.",
+      "build": [
+        "Episode service",
+        "Authoritative state machine",
+        "Room/round lifecycle",
+        "Participant presence",
+        "Floor request/grant/revoke/yield",
+        "Human barge-in handling",
+        "Budget/time/utility stop conditions",
+        "Idempotent commands",
+        "Kill switches for episode/seat/provider/tool"
+      ],
+      "dependencies": [
+        "M01_CANONICAL_CONTRACTS"
+      ],
+      "commodity_substrate": [
+        "Postgres-compatible database",
+        "Redis/NATS-equivalent optional event transport"
+      ],
+      "proprietary": true,
+      "acceptance_gate": [
+        "Two models and one human can participate in one authoritative episode.",
+        "Only the seat holding the floor lease can publish authoritative spoken turn output.",
+        "Duplicate commands do not create duplicate state transitions.",
+        "Episode state survives client disconnect/reconnect.",
+        "A material command is traceable to actor, event, and resulting state."
+      ],
+      "handoff": {
+        "to": [
+          "M03_SHARED_ROOM_UI",
+          "M06_EVIDENCE_LEDGER",
+          "M07_DEBATE_JUDGING",
+          "M08_REALTIME_MEDIA_PHONE",
+          "M09_EXTERNAL_CHANNEL_ADAPTERS"
+        ],
+        "payload": [
+          "episode API",
+          "event stream",
+          "floor API",
+          "participant API"
+        ]
+      }
+    },
+    "M03_SHARED_ROOM_UI": {
+      "name": "Shared Multi-Human / Multi-Agent Arena UI",
+      "objective": "Avoid rebuilding commodity chat surfaces while presenting BotCast as a professional episode, not a generic chat.",
+      "preferred_donor": "Open WebUI Channels",
+      "alternate_donor": "LibreChat",
+      "strategy": "Fork/extend permissively licensed donor only after pinned-license review; otherwise reimplement interaction patterns against BotCast APIs.",
+      "build": [
+        "Arena stage/timeline",
+        "Visible named Seats",
+        "Current-speaker/floor state",
+        "Backstage response-ready indicator",
+        "Round/phase indicator",
+        "Evidence panel",
+        "Claim/challenge panel",
+        "Audience/human interventions",
+        "Moderator console",
+        "Replay timeline",
+        "Episode export controls"
+      ],
+      "dependencies": [
+        "M01_CANONICAL_CONTRACTS",
+        "M02_ARENA_CONTROL_PLANE",
+        "M05_PERSONA_SEAT_REGISTRY",
+        "M06_EVIDENCE_LEDGER"
+      ],
+      "acceptance_gate": [
+        "At least two humans and three AI seats can coexist in one room view.",
+        "UI reflects authoritative floor state from M02, never local client guesswork.",
+        "Reload/reconnect does not fork episode reality.",
+        "The experience is recognizable as an episode/panel, not merely parallel chat columns."
+      ],
+      "handoff": {
+        "to": [
+          "M14_MASTER_HANDOFF"
+        ],
+        "payload": [
+          "frontend build",
+          "UI acceptance evidence",
+          "donor/license manifest"
+        ]
+      }
+    },
+    "M04_MODEL_GATEWAY": {
+      "name": "Provider and Model Gateway",
+      "objective": "Normalize frontier, hosted, and local models without making model routing proprietary work.",
+      "preferred_substrate": "LiteLLM",
+      "supported_classes": [
+        "OpenAI",
+        "Anthropic",
+        "Google Gemini/Vertex",
+        "xAI",
+        "Abacus",
+        "OpenRouter",
+        "Ollama",
+        "llama.cpp",
+        "other OpenAI-compatible endpoints"
+      ],
+      "build": [
+        "Pinned provider/model registry",
+        "Capability flags: streaming/tools/vision/audio/context",
+        "BYOK/provider key isolation",
+        "Cost and token telemetry",
+        "Health checks",
+        "Explicit fallback policy",
+        "Fail-closed model binding for formal judged rounds",
+        "Local-model endpoint registration"
+      ],
+      "dependencies": [
+        "M01_CANONICAL_CONTRACTS"
+      ],
+      "acceptance_gate": [
+        "Two real cloud providers and one real local model complete distinct turns.",
+        "Unavailable pinned model becomes BLOCKED rather than silently substituting another provider.",
+        "Every generated turn records provider, exact model identifier/version when available, latency, token usage, and cost where obtainable."
+      ],
+      "handoff": {
+        "to": [
+          "M02_ARENA_CONTROL_PLANE",
+          "M05_PERSONA_SEAT_REGISTRY",
+          "M07_DEBATE_JUDGING"
+        ],
+        "payload": [
+          "normalized model API",
+          "model registry",
+          "telemetry schema"
+        ]
+      }
+    },
+    "M05_PERSONA_SEAT_REGISTRY": {
+      "name": "Persona Pack and Seat Registry",
+      "objective": "Separate persistent identity/behavior from replaceable foundation models.",
+      "build": [
+        "Versioned Persona Pack",
+        "Voice/visual identity references",
+        "Behavior/debate strategy",
+        "Allowed tools",
+        "Memory policy",
+        "Disclosure text",
+        "Safety policy",
+        "Runtime Seat binding: persona + model + provider account + memory scope + tool scope + channel presence"
+      ],
+      "dependencies": [
+        "M01_CANONICAL_CONTRACTS",
+        "M04_MODEL_GATEWAY"
+      ],
+      "acceptance_gate": [
+        "A Persona can be rebound from one model provider to another without changing its public identity.",
+        "Seat records are episode-specific and reproducible.",
+        "Tool and memory scopes are explicit and independently auditable.",
+        "Historical Episode replay succeeds when the current Persona/Seat registry is unavailable.",
+        "Changing a Seat binding emits a new event and never mutates the original SEAT_ASSIGNED event."
+      ],
+      "handoff": {
+        "to": [
+          "M02_ARENA_CONTROL_PLANE",
+          "M03_SHARED_ROOM_UI",
+          "M07_DEBATE_JUDGING",
+          "M08_REALTIME_MEDIA_PHONE",
+          "M09_EXTERNAL_CHANNEL_ADAPTERS"
+        ],
+        "payload": [
+          "persona registry API",
+          "seat binding API",
+          "version manifest"
+        ]
+      },
+      "event_sourcing_rule": "The registry may serve current-state queries, but historical Episode reconstruction must never depend on current registry state. Every Seat assignment event embeds the complete immutable Seat snapshot."
+    },
+    "M06_EVIDENCE_LEDGER": {
+      "name": "Evidence, Claims, Provenance and Replay Ledger",
+      "objective": "Make every episode inspectable without pretending to expose private chain-of-thought.",
+      "build": [
+        "Append-only episode event ledger",
+        "Claim extraction records",
+        "Evidence source records",
+        "Support/contradiction links",
+        "Tool-call/result hashes",
+        "Prompt-template and Persona Pack versioning",
+        "Fallback/retry/timeout/moderation events",
+        "Vote and score calculation records",
+        "Replay materialization"
+      ],
+      "dependencies": [
+        "M01_CANONICAL_CONTRACTS",
+        "M02_ARENA_CONTROL_PLANE"
+      ],
+      "acceptance_gate": [
+        "Corrections are superseding events, never destructive edits to history.",
+        "Every claim can link to supporting, contradicting, or unresolved evidence.",
+        "Replay recreates the visible episode timeline and derived scores.",
+        "No field claims access to hidden model chain-of-thought.",
+        "Starting from empty reducer state and only the ordered event stream reconstructs the full historical Seat roster.",
+        "Changing or deleting current seed/configuration data does not alter historical replay results."
+      ],
+      "handoff": {
+        "to": [
+          "M03_SHARED_ROOM_UI",
+          "M07_DEBATE_JUDGING",
+          "M12_DEPLOYMENT_OBSERVABILITY",
+          "M14_MASTER_HANDOFF"
+        ],
+        "payload": [
+          "event ledger",
+          "evidence graph",
+          "replay API",
+          "audit export"
+        ]
+      },
+      "replay_source_of_truth": "append-only ordered event stream",
+      "forbidden_replay_dependencies": [
+        "seed roster",
+        "current mutable Seat registry",
+        "current provider registry state",
+        "current Persona definition when a historical Persona version was recorded"
+      ]
+    },
+    "M07_DEBATE_JUDGING": {
+      "name": "Joust / Gauntlet Debate and Evaluation Engine",
+      "objective": "Turn multi-model participation into structured adversarial episodes with separable factual, deliberative, and entertainment scoring.",
+      "default_protocol": [
+        "Intake and scope lock",
+        "Independent evidence retrieval",
+        "Sealed initial answers",
+        "Claim extraction and citation normalization",
+        "Contradiction graph",
+        "Targeted cross-examination",
+        "Position-swapped and identity-hidden judging",
+        "Human/audience intervention",
+        "Final answers plus minority report",
+        "Artifact/replay/cost export"
+      ],
+      "scores": [
+        "factual",
+        "deliberation",
+        "entertainment"
+      ],
+      "dependencies": [
+        "M02_ARENA_CONTROL_PLANE",
+        "M04_MODEL_GATEWAY",
+        "M05_PERSONA_SEAT_REGISTRY",
+        "M06_EVIDENCE_LEDGER"
+      ],
+      "acceptance_gate": [
+        "Initial answers remain sealed until protocol permits reveal.",
+        "Formal judging can hide model identity and shuffle candidate order.",
+        "Consensus is not required.",
+        "Minority report survives final synthesis.",
+        "Scores remain independently inspectable rather than collapsed into one opaque number."
+      ],
+      "handoff": {
+        "to": [
+          "M03_SHARED_ROOM_UI",
+          "M14_MASTER_HANDOFF"
+        ],
+        "payload": [
+          "protocol engine",
+          "score engine",
+          "judge records",
+          "tournament records"
+        ]
+      }
+    },
+    "M08_REALTIME_MEDIA_PHONE": {
+      "name": "Realtime Voice, Video, SIP and Human Handoff",
+      "objective": "Make phone callers and live humans first-class Arena Participants without building telecom infrastructure from scratch.",
+      "preferred_substrate": "LiveKit",
+      "optional_agent_voice_substrates": [
+        "OpenAI Realtime",
+        "Gemini Live",
+        "xAI Voice",
+        "Abacus Voice Agent"
+      ],
+      "build": [
+        "LiveKit room binding to Episode",
+        "SIP/PSTN ingress",
+        "Caller identity/intake",
+        "Floor lease integration",
+        "Human barge-in",
+        "TTS interruption",
+        "Warm transfer / human handoff",
+        "Selected-frame/screen vision permissions",
+        "Recording consent/disclosure",
+        "Program audio/video output"
+      ],
+      "dependencies": [
+        "M01_CANONICAL_CONTRACTS",
+        "M02_ARENA_CONTROL_PLANE",
+        "M05_PERSONA_SEAT_REGISTRY"
+      ],
+      "acceptance_gate": [
+        "Real phone caller joins an Episode as a Participant.",
+        "AI can greet and converse with caller.",
+        "Human barge-in revokes AI speaking lease inside measured threshold.",
+        "Warm transfer preserves context.",
+        "Only authorized seat receives granted vision frames/regions.",
+        "Recording/disclosure state is logged."
+      ],
+      "handoff": {
+        "to": [
+          "M09_EXTERNAL_CHANNEL_ADAPTERS",
+          "M14_MASTER_HANDOFF"
+        ],
+        "payload": [
+          "room adapter",
+          "SIP adapter",
+          "media telemetry",
+          "recording artifacts"
+        ]
+      }
+    },
+    "M09_EXTERNAL_CHANNEL_ADAPTERS": {
+      "name": "Discord, Social and Messaging Adapters",
+      "objective": "Expose one BotCast Episode through many surfaces without allowing any channel to become a separate source of truth.",
+      "channels": {
+        "Discord": "community/human/agent doorway; bot/webhook/voice integration as available",
+        "Slack": "optional adapter",
+        "Telegram": "optional adapter",
+        "WhatsApp": "optional adapter",
+        "X": "RTMP/social participation adapter; native Spaces control experimental",
+        "LinkedIn": "scheduled Live/RTMP distribution when account eligible",
+        "Web": "primary owned experience"
+      },
+      "dependencies": [
+        "M01_CANONICAL_CONTRACTS",
+        "M02_ARENA_CONTROL_PLANE",
+        "M05_PERSONA_SEAT_REGISTRY",
+        "M08_REALTIME_MEDIA_PHONE"
+      ],
+      "acceptance_gate": [
+        "Message/event from external channel maps to one canonical Participant/Episode.",
+        "Outbound BotCast state changes are idempotent.",
+        "Discord disconnect does not destroy or fork the Episode.",
+        "External reactions are imported as attributed signals, not treated as verified one-person-one-vote."
+      ],
+      "handoff": {
+        "to": [
+          "M14_MASTER_HANDOFF"
+        ],
+        "payload": [
+          "channel adapters",
+          "identity mappings",
+          "channel acceptance evidence"
+        ]
+      }
+    },
+    "M10_PLATFORMULA_TOOL_SKILL_LAYER": {
+      "name": "Platformula.ONE Tool, AgentSkill, MCP and A2A Layer",
+      "objective": "Allow BotCast and future Platformula products to use interchangeable tools and remote agents without hard-wiring vendors.",
+      "build": [
+        "AgentSkill package contract",
+        "MCP server registry",
+        "Read/write capability scopes",
+        "A2A agent-card intake",
+        "Task submission/status/artifacts/cancellation/handoff",
+        "Tool confirmation policy",
+        "Sandbox rules",
+        "Connector health"
+      ],
+      "candidate_substrates": [
+        "LibreChat MCP patterns",
+        "Open WebUI tools/functions",
+        "Abacus AgentSkills/MCP",
+        "custom MCP/A2A adapters"
+      ],
+      "dependencies": [
+        "M01_CANONICAL_CONTRACTS",
+        "M02_ARENA_CONTROL_PLANE",
+        "M06_EVIDENCE_LEDGER"
+      ],
+      "acceptance_gate": [
+        "Tool calls are permission-scoped and auditable.",
+        "Remote A2A agent begins as observer until explicitly elevated.",
+        "Unrestricted filesystem/shell/payment/broker tools are never exposed to generic seats by default.",
+        "One external MCP tool and one remote agent can participate without changing Arena core."
+      ],
+      "handoff": {
+        "to": [
+          "M14_MASTER_HANDOFF"
+        ],
+        "payload": [
+          "skill registry",
+          "MCP registry",
+          "A2A registry",
+          "capability policy"
+        ]
+      }
+    },
+    "M11_PERSISTENCE_AND_PROJECT_MEMORY": {
+      "name": "Project Memory and Durable Artifact Storage",
+      "objective": "Prevent architecture and decisions from disappearing into isolated chat history.",
+      "canonical_storage": {
+        "Google_Drive_root": "Platformula.ONE/00 Canonical Architecture",
+        "code": "Git repository",
+        "runtime_state": "Arena database/event ledger",
+        "large_artifacts": "object storage or Drive depending type"
+      },
+      "optional_context_substrates": [
+        "AnythingLLM",
+        "vector database",
+        "Drive search/index"
+      ],
+      "dependencies": [
+        "M01_CANONICAL_CONTRACTS",
+        "M06_EVIDENCE_LEDGER"
+      ],
+      "acceptance_gate": [
+        "Canonical architecture is stored outside any single chat provider.",
+        "Code changes are version controlled.",
+        "Runtime ledger is not replaced by conversational memory.",
+        "Deprecated architecture is marked and cannot silently re-enter current build."
+      ],
+      "handoff": {
+        "to": [
+          "M14_MASTER_HANDOFF"
+        ],
+        "payload": [
+          "canonical docs references",
+          "repo references",
+          "storage map",
+          "deprecation registry"
+        ]
+      }
+    },
+    "M12_DEPLOYMENT_OBSERVABILITY": {
+      "name": "Deployment, Security, Cost and Observability",
+      "objective": "Make the assembled system operable and replaceable rather than a fragile demo.",
+      "build": [
+        "Environment separation",
+        "Secret isolation/BYOK vaulting",
+        "RBAC",
+        "Rate/cost/duration budgets",
+        "Dead-letter queue",
+        "Health checks",
+        "Provider/model/tool kill switches",
+        "Structured logs/metrics",
+        "Backup/restore",
+        "Dependency/version manifest"
+      ],
+      "dependencies": [
+        "M02_ARENA_CONTROL_PLANE",
+        "M04_MODEL_GATEWAY",
+        "M06_EVIDENCE_LEDGER",
+        "M08_REALTIME_MEDIA_PHONE",
+        "M09_EXTERNAL_CHANNEL_ADAPTERS"
+      ],
+      "acceptance_gate": [
+        "One provider can be disabled without taking down the Arena.",
+        "One external channel can fail without losing canonical Episode state.",
+        "Per-seat and per-episode cost is visible.",
+        "Secrets are not stored in client code.",
+        "Critical failures surface explicitly."
+      ],
+      "handoff": {
+        "to": [
+          "M14_MASTER_HANDOFF"
+        ],
+        "payload": [
+          "deployment manifests",
+          "security controls",
+          "cost telemetry",
+          "operations runbook"
+        ]
+      }
+    },
+    "M13_EDGE_OPTIONAL_6STACK": {
+      "name": "AlphaBetaBots 6 Stack Edge Runtime",
+      "objective": "Preserve the six-phone/local-sovereign research track without making it a launch dependency.",
+      "scope": "OPTIONAL_POST_MVP_OR_PARALLEL_R_AND_D",
+      "brand_rule": "AlphaBetaBots is the primary brand; 6 Stack is only the six-phone implementation/version.",
+      "roles": [
+        "Alpha",
+        "Beta",
+        "Forge A",
+        "Forge B",
+        "Gate A",
+        "Gate B"
+      ],
+      "integration_target": "Expose 6 Stack/local seats through the same provider/A2A contracts used by all other Arena participants.",
+      "dependencies": [
+        "M01_CANONICAL_CONTRACTS",
+        "M04_MODEL_GATEWAY",
+        "M10_PLATFORMULA_TOOL_SKILL_LAYER"
+      ],
+      "acceptance_gate": [
+        "A local 6 Stack seat can join Arena without special-case Episode logic.",
+        "Unavailable local node fails closed.",
+        "BotCast remains functional when the 6 Stack is absent."
+      ],
+      "handoff": {
+        "to": [
+          "M14_MASTER_HANDOFF"
+        ],
+        "payload": [
+          "optional local provider adapter",
+          "A2A agent cards",
+          "edge health status"
+        ]
+      }
+    },
+    "M14_MASTER_HANDOFF": {
+      "name": "Master Build Handoff and Review Gate",
+      "objective": "Connect all completed modules into one reviewable release candidate and reject partial/fake integration.",
+      "inputs_required": [
+        "M01 contracts",
+        "M02 Arena control plane",
+        "M03 shared-room UI",
+        "M04 model gateway",
+        "M05 persona/seat registry",
+        "M06 evidence ledger",
+        "M07 debate/judging",
+        "M08 realtime media/phone",
+        "M09 external adapters",
+        "M10 tool/skill layer",
+        "M11 durable storage",
+        "M12 deployment/observability"
+      ],
+      "optional_inputs": [
+        "M13 6 Stack edge runtime"
+      ],
+      "master_review": {
+        "must_pass": [
+          "One real replayable Episode",
+          "At least two humans",
+          "At least three distinct AI seats",
+          "At least two cloud providers",
+          "At least one local model when available",
+          "Formal floor control",
+          "Sealed initial answer round",
+          "Evidence and contradiction links",
+          "Blinded or identity-hidden judging mode",
+          "Minority report preservation",
+          "Real Discord or other external adapter",
+          "Real phone caller as Participant",
+          "Human interruption/handoff",
+          "Recording/replay artifact",
+          "No fake telemetry",
+          "No silent model fallback",
+          "Recoverable canonical state after client/channel failure",
+          "Exportable episode artifact",
+          "Replay from empty state reconstructs full Seat records from SEAT_ASSIGNED events without seed-roster or current-registry lookups."
+        ],
+        "release_rule": "No unresolved material evidence-backed objection."
+      },
+      "outputs": [
+        "single final build JSON",
+        "dependency manifest",
+        "module status matrix",
+        "acceptance evidence index",
+        "known limitations",
+        "deferred work register"
+      ]
+    }
+  },
+  "master_handoff_contract": {
+    "module_status_enum": [
+      "NOT_STARTED",
+      "PLANNED",
+      "IN_PROGRESS",
+      "BLOCKED",
+      "REVIEW_REQUIRED",
+      "PASS",
+      "FAIL",
+      "DEFERRED"
+    ],
+    "required_module_handoff_fields": [
+      "module_id",
+      "version",
+      "status",
+      "artifact_refs",
+      "dependency_versions",
+      "acceptance_results",
+      "known_limitations",
+      "open_objections",
+      "security_notes",
+      "cost_notes",
+      "reviewer",
+      "review_timestamp"
+    ],
+    "integration_rule": "A module is not considered connected merely because its UI renders; the canonical state transition and acceptance evidence must be proven.",
+    "change_rule": "Any material change to an upstream contract invalidates affected downstream approvals."
+  },
+  "build_order": {
+    "phase_0": [
+      "M01_CANONICAL_CONTRACTS",
+      "M11_PERSISTENCE_AND_PROJECT_MEMORY"
+    ],
+    "phase_1_text_arena": [
+      "M02_ARENA_CONTROL_PLANE",
+      "M04_MODEL_GATEWAY",
+      "M05_PERSONA_SEAT_REGISTRY",
+      "M06_EVIDENCE_LEDGER",
+      "M07_DEBATE_JUDGING",
+      "M03_SHARED_ROOM_UI"
+    ],
+    "phase_2_live_media_and_channels": [
+      "M08_REALTIME_MEDIA_PHONE",
+      "M09_EXTERNAL_CHANNEL_ADAPTERS"
+    ],
+    "phase_3_platform_tools_and_ops": [
+      "M10_PLATFORMULA_TOOL_SKILL_LAYER",
+      "M12_DEPLOYMENT_OBSERVABILITY"
+    ],
+    "phase_4_optional_edge": [
+      "M13_EDGE_OPTIONAL_6STACK"
+    ],
+    "final": [
+      "M14_MASTER_HANDOFF"
+    ]
+  },
+  "current_decision_register": [
+    {
+      "decision": "BotCast Arena remains authoritative control plane.",
+      "status": "LOCKED"
+    },
+    {
+      "decision": "Discord remains an adapter, not the Arena source of truth.",
+      "status": "LOCKED"
+    },
+    {
+      "decision": "Abacus is an optional managed execution/build/voice substrate, not the authoritative product.",
+      "status": "LOCKED"
+    },
+    {
+      "decision": "Open WebUI Channels is the leading current donor/reference for shared human + multi-model room UX.",
+      "status": "CANDIDATE_PENDING_LICENSE_AND_CODE_AUDIT"
+    },
+    {
+      "decision": "LiteLLM is the leading current model gateway substrate.",
+      "status": "CANDIDATE_PENDING_PINNED_VERSION_AUDIT"
+    },
+    {
+      "decision": "LiveKit is the leading realtime room/SIP/phone substrate.",
+      "status": "CANDIDATE_PENDING_IMPLEMENTATION_TEST"
+    },
+    {
+      "decision": "6 Stack is not a launch dependency.",
+      "status": "LOCKED"
+    }
+  ],
+  "deferred_or_unresolved": [
+    "Exact Open WebUI vs LibreChat code-donor decision after pinned license/security audit",
+    "Exact production database/event-bus selection",
+    "Exact broadcast compositor/encoder",
+    "Exact auth provider",
+    "Exact object storage provider",
+    "Exact deployment target",
+    "Exact Discord voice strategy",
+    "Exact mobile companion shell",
+    "Exact 6 Stack physical handset map beyond known Alpha/Beta assignments"
+  ],
+  "next_execution_unit": {
+    "module_id": "M01_CANONICAL_CONTRACTS",
+    "reason": "Every other module depends on stable contracts; building UI or integrations first would recreate the architecture drift problem.",
+    "deliverable": "Machine-readable schemas + OpenAPI/event contracts + error taxonomy + acceptance tests."
+  },
+  "defect_register": [
+    {
+      "defect_id": "DEFECT-001-SEAT-REPLAY-DEPENDENCY",
+      "severity": "HIGH",
+      "status": "FIXED_IN_V1.0.1",
+      "description": "SEAT_ASSIGNED previously recorded only seat_id, forcing deterministic replay to consult the seed roster and breaking event-log self-sufficiency.",
+      "root_cause": "Command-time registry state was incorrectly treated as replay-time authoritative state.",
+      "fix": "SEAT_ASSIGNED now embeds the complete immutable Seat snapshot needed to reconstruct historical state.",
+      "regression_test": "Replay an Episode from empty state with seed roster and current registry unavailable; the reconstructed Seat roster must match the original historical state."
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ROUND_PHASE_ORDER } from '@/lib/contracts';
-import type { Episode, EpisodeEvent, PersonaPack } from '@/lib/contracts';
+import type { Episode, EpisodeEvent } from '@/lib/contracts';
 
 const MODERATOR = {
   actor_id: 'moderator-1',
@@ -10,20 +10,15 @@ const MODERATOR = {
   display_name: 'Moderator',
 };
 
-interface Snapshot {
-  episode: Episode;
-  personas: PersonaPack[];
-}
-
 /**
  * M03 arena console.
  *
  * Every button issues a command to M02 and then re-reads authoritative state.
  * The client never advances its own view optimistically — the UI gate requires
- * that it reflect server floor state rather than local guesswork.
+ * it to reflect server floor state rather than local guesswork.
  */
 export function ArenaConsole({ episodeId }: { episodeId: string }) {
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [episode, setEpisode] = useState<Episode | null>(null);
   const [events, setEvents] = useState<EpisodeEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
@@ -41,7 +36,7 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
     const stateData = await stateResponse.json();
     const eventData = await eventsResponse.json();
     if (stateData.ok) {
-      setSnapshot({ episode: stateData.episode, personas: stateData.personas });
+      setEpisode(stateData.episode);
       setMissing(false);
     }
     if (eventData.ok) setEvents(eventData.events);
@@ -78,30 +73,18 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
     [episodeId, refresh],
   );
 
-  const personaBySeat = useMemo(() => {
-    const map = new Map<string, PersonaPack>();
-    if (!snapshot) return map;
-    for (const seat of snapshot.episode.seats) {
-      const persona = snapshot.personas.find((p) => p.persona_id === seat.persona_id);
-      if (persona) map.set(seat.seat_id, persona);
-    }
-    return map;
-  }, [snapshot]);
-
   if (missing) {
     return (
       <main>
         <div className="notice">
-          <strong>Episode not found in this instance.</strong> Episode state is held in process
-          memory, so a serverless cold start or a different instance loses it. This is the known
-          M02 durability limitation, not a transient error — it resolves only when a
-          Postgres-backed store is wired in. <a href="/">Create a new episode →</a>
+          <strong>Episode not found.</strong> No event stream exists for this id in the
+          configured store. <a href="/">Create a new episode →</a>
         </div>
       </main>
     );
   }
 
-  if (!snapshot) {
+  if (!episode) {
     return (
       <main>
         <p style={{ color: 'var(--muted)' }}>Loading episode…</p>
@@ -109,12 +92,13 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
     );
   }
 
-  const { episode } = snapshot;
   const round = episode.rounds.find((r) => r.round_id === episode.current_round_id);
   const floorSeat = episode.floor?.seat_id;
-  const superseded = new Set(
-    events.filter((e) => e.supersedes !== undefined).map((e) => e.supersedes as number),
+  const pendingCorrections = episode.corrections.filter((c) => c.status === 'PROPOSED');
+  const supersededSequences = new Set(
+    episode.corrections.filter((c) => c.status === 'APPROVED').map((c) => c.target_sequence),
   );
+  const lastTurn = episode.turns.at(-1);
 
   return (
     <main>
@@ -133,10 +117,13 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
         <section className="panel">
           <h2>Seats · floor state from M02</h2>
           {episode.seats.map((seat) => {
-            const persona = personaBySeat.get(seat.seat_id);
-            const speaking = floorSeat === seat.seat_id;
+            const speaking = floorSeat === seat.snapshot.seat_id;
             return (
-              <div key={seat.seat_id} className={`seat ${speaking ? 'speaking' : ''}`}>
+              <div
+                key={seat.snapshot.seat_id}
+                className={`seat ${speaking ? 'speaking' : ''}`}
+                style={{ opacity: seat.active ? 1 : 0.5 }}
+              >
                 <span
                   className={`dot ${
                     speaking
@@ -148,20 +135,24 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
                           : ''
                   }`}
                 />
-                <div>
-                  <div className="seat-name">
-                    {persona?.display_name ?? seat.participant_kind}
-                  </div>
+                <div style={{ minWidth: 0 }}>
+                  <div className="seat-name">{seat.snapshot.display_name}</div>
                   <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                     {speaking
                       ? `holds the floor · ${episode.floor?.purpose}`
                       : (seat.blocked_reason ?? seat.status.toLowerCase())}
                   </div>
+                  <div className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                    {seat.provider_id}/{seat.model_id}
+                    {seat.binding_history.length > 1
+                      ? ` · rebound ${seat.binding_history.length - 1}×`
+                      : ''}
+                  </div>
                 </div>
                 <div className="seat-meta">
                   <button
-                    onClick={() => void send('GRANT_FLOOR', { seat_id: seat.seat_id })}
-                    disabled={seat.status === 'BLOCKED' || episode.status !== 'LIVE'}
+                    onClick={() => void send('GRANT_FLOOR', { seat_id: seat.snapshot.seat_id })}
+                    disabled={!seat.active || seat.status === 'BLOCKED' || episode.status !== 'LIVE'}
                   >
                     Grant floor
                   </button>
@@ -169,10 +160,6 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
               </div>
             );
           })}
-          <p style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>
-            Granting the floor while another seat holds it returns
-            <code> FLOOR_ALREADY_HELD</code>. Only the lease holder may publish a turn.
-          </p>
         </section>
 
         <section className="panel">
@@ -186,9 +173,7 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
               Start episode
             </button>
             <button
-              onClick={() =>
-                void send('OPEN_ROUND', { topic: 'Opening question' })
-              }
+              onClick={() => void send('OPEN_ROUND', { topic: 'Opening question' })}
               disabled={episode.status !== 'LIVE' || Boolean(round)}
             >
               Open round
@@ -208,7 +193,7 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
             <button
               onClick={() =>
                 void send('PUBLISH_TURN', {
-                  seat_id: floorSeat ?? episode.seats[0]?.seat_id,
+                  seat_id: floorSeat,
                   text: 'Moderator statement from the console.',
                 })
               }
@@ -216,10 +201,7 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
             >
               Publish turn
             </button>
-            <button
-              onClick={() => void send('CLOSE_ROUND')}
-              disabled={!round}
-            >
+            <button onClick={() => void send('CLOSE_ROUND')} disabled={!round}>
               Close round
             </button>
             <button
@@ -232,7 +214,9 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
 
           {round ? (
             <>
-              <h2 style={{ marginTop: 16 }}>Round {round.index + 1} · {round.topic}</h2>
+              <h2 style={{ marginTop: 16 }}>
+                Round {round.index + 1} · {round.topic}
+              </h2>
               <div className="phase-track">
                 {ROUND_PHASE_ORDER.map((phase, index) => {
                   const current = ROUND_PHASE_ORDER.indexOf(round.phase);
@@ -247,14 +231,86 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
                 })}
               </div>
               <p style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>
-                Phases only advance forward. Publishing a public turn during INTAKE,
-                EVIDENCE_RETRIEVAL or SEALED_ANSWERS returns
-                <code> SEALED_ROUND_VIOLATION</code>.
+                Phases only advance forward. Publishing during INTAKE, EVIDENCE_RETRIEVAL or
+                SEALED_ANSWERS returns <code>SEALED_ROUND_VIOLATION</code>.
               </p>
             </>
           ) : (
             <p style={{ fontSize: 13, color: 'var(--muted)' }}>No open round.</p>
           )}
+        </section>
+
+        <section className="panel">
+          <h2>Corrections · M06 authority chain</h2>
+          <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 0, lineHeight: 1.5 }}>
+            A proposal changes nothing. Only an authorized moderator’s approval supersedes
+            the target, and the original event is never edited.
+          </p>
+          <button
+            onClick={() =>
+              void send('PROPOSE_CORRECTION', {
+                correction_id: `corr-${Date.now()}`,
+                target_sequence: lastTurn?.sequence,
+                note: 'Proposed from the console.',
+              })
+            }
+            disabled={!lastTurn}
+          >
+            Propose correction on last turn
+          </button>
+
+          {episode.corrections.length === 0 ? (
+            <p style={{ fontSize: 13, color: 'var(--muted)' }}>No corrections raised.</p>
+          ) : (
+            <div style={{ marginTop: 12 }}>
+              {episode.corrections.map((correction) => (
+                <div className="seat" key={correction.correction_id}>
+                  <span
+                    className={`dot ${
+                      correction.status === 'APPROVED'
+                        ? 'ready'
+                        : correction.status === 'REJECTED'
+                          ? 'blocked'
+                          : ''
+                    }`}
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <div className="seat-name">
+                      seq {correction.target_sequence} · {correction.status}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>{correction.note}</div>
+                  </div>
+                  {correction.status === 'PROPOSED' ? (
+                    <div className="seat-meta" style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        onClick={() =>
+                          void send('APPROVE_CORRECTION', {
+                            correction_id: correction.correction_id,
+                          })
+                        }
+                      >
+                        Approve
+                      </button>
+                      <button
+                        onClick={() =>
+                          void send('REJECT_CORRECTION', {
+                            correction_id: correction.correction_id,
+                          })
+                        }
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+          {pendingCorrections.length > 0 ? (
+            <p style={{ fontSize: 12, color: 'var(--warn)' }}>
+              {pendingCorrections.length} awaiting moderator decision.
+            </p>
+          ) : null}
         </section>
 
         <section className="panel" style={{ gridColumn: '1 / -1' }}>
@@ -263,9 +319,9 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
             {events.map((event) => (
               <div
                 key={event.event_id}
-                className={`ledger-row ${superseded.has(event.sequence) ? 'superseded' : ''} ${
-                  event.type === 'FAILURE_SURFACED' ? 'failure' : ''
-                }`}
+                className={`ledger-row ${
+                  supersededSequences.has(event.sequence) ? 'superseded' : ''
+                } ${event.type === 'FAILURE_SURFACED' ? 'failure' : ''}`}
               >
                 <span className="seq">{event.sequence}</span>
                 <span>
@@ -285,17 +341,16 @@ export function ArenaConsole({ episodeId }: { episodeId: string }) {
   );
 }
 
-/** Compact one-line payload rendering; sealed answer text is never included. */
+/** Compact one-line payload rendering. Sealed text is already redacted server-side. */
 function summarize(event: EpisodeEvent): string {
   const payload = event.payload as Record<string, unknown>;
-  const keys = Object.keys(payload);
-  if (keys.length === 0) return '';
-  return keys
+  return Object.keys(payload)
+    .filter((key) => key !== '__cmd_fingerprint')
     .map((key) => {
       const value = payload[key];
       const rendered =
         typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value);
-      return `${key}=${rendered.length > 80 ? `${rendered.slice(0, 80)}…` : rendered}`;
+      return `${key}=${rendered.length > 70 ? `${rendered.slice(0, 70)}…` : rendered}`;
     })
     .join(' ');
 }

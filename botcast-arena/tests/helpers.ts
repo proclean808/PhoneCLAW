@@ -1,86 +1,123 @@
-import type { Actor, Episode, Seat } from '../src/lib/contracts';
-import { ArenaEngine } from '../src/lib/arena/engine';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Actor, Command, SeatSnapshot } from '../src/lib/contracts';
+import { FileEventStore, setStoreForTesting } from '../src/lib/arena/store';
+import { createEpisode, executeCommand, loadEpisode } from '../src/lib/arena/service';
 
 export const MOD: Actor = {
-  actor_id: 'mod-1',
+  actor_id: 'moderator-1',
   kind: 'MODERATOR',
   display_name: 'Moderator',
 };
 
-export const SYSTEM: Actor = {
-  actor_id: 'system',
-  kind: 'SYSTEM',
-  display_name: 'Arena',
+export const OUTSIDER: Actor = {
+  actor_id: 'random-actor',
+  kind: 'HUMAN',
+  display_name: 'Someone Else',
 };
 
 let n = 0;
-export function nextId(prefix: string): string {
+export function nextId(prefix = 'cmd'): string {
   n += 1;
-  return `${prefix}-${n}`;
+  return `${prefix}-${n}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function seat(id: string, personaId: string): Seat {
-  return {
-    seat_id: id,
-    episode_id: 'ep-test',
-    persona_id: personaId,
-    persona_version: '1.0.0',
-    participant_kind: 'MODEL',
-    status: 'READY',
-    tool_scope: [],
-    memory_scope: 'EPISODE_ONLY',
-    channel_presence: ['web'],
-  };
-}
+const tempDirs: string[] = [];
 
 /**
- * A two-seat episode with both seats READY, so floor-control behavior can be
- * tested without any provider credentials.
+ * Point the store at a fresh temp directory.
+ *
+ * Uses the real FileEventStore rather than a bespoke test double, so tests
+ * exercise the same append/read/concurrency code the dev server uses.
  */
-export function buildEngine(): { engine: ArenaEngine; seatA: string; seatB: string } {
-  const episode: Episode = {
-    episode_id: 'ep-test',
-    title: 'Acceptance Episode',
-    series: 'BotCast Arena',
-    status: 'DRAFT',
-    created_at: new Date().toISOString(),
-    seats: [],
-    participants: [],
-    rounds: [],
-    floor: null,
-    stop_conditions: { max_rounds: 3, max_wall_clock_seconds: 3600, max_cost_usd: 0 },
-    kill_switches: { episode: false, seats: [], providers: [], tools: [] },
-    derived_from_sequence: 0,
-  };
-
-  const engine = new ArenaEngine(episode);
-  engine.ledger.append('EPISODE_CREATED', SYSTEM, { title: episode.title });
-  engine.execute({
-    command_id: nextId('cmd'),
-    type: 'ASSIGN_SEAT',
-    actor: SYSTEM,
-    payload: { seat: seat('seat-a', 'persona.vector') },
-  });
-  engine.execute({
-    command_id: nextId('cmd'),
-    type: 'ASSIGN_SEAT',
-    actor: SYSTEM,
-    payload: { seat: seat('seat-b', 'persona.quill') },
-  });
-
-  return { engine, seatA: 'seat-a', seatB: 'seat-b' };
+export function useTempStore(): void {
+  const dir = mkdtempSync(join(tmpdir(), 'botcast-test-'));
+  tempDirs.push(dir);
+  setStoreForTesting(new FileEventStore(dir));
 }
 
-/** Drive an engine to a phase where public turns are permitted. */
-export function openRoundAtCrossExam(engine: ArenaEngine): void {
-  engine.execute({ command_id: nextId('cmd'), type: 'START_EPISODE', actor: MOD, payload: {} });
-  engine.execute({
-    command_id: nextId('cmd'),
-    type: 'OPEN_ROUND',
-    actor: MOD,
-    payload: { topic: 'Is the floor deterministic?' },
-  });
+export function cleanupTempStores(): void {
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+  tempDirs.length = 0;
+  setStoreForTesting(undefined);
+}
+
+export function cmd(
+  type: Command['type'],
+  payload: Record<string, unknown> = {},
+  actor: Actor = MOD,
+): Command {
+  return { command_id: nextId(), type, actor, payload };
+}
+
+/** Create an episode and return its id plus the seat ids by kind. */
+export async function newEpisode(title = 'Acceptance Episode'): Promise<{
+  episodeId: string;
+  modelSeats: string[];
+  moderatorSeat: string;
+}> {
+  const episode = await createEpisode({ title, moderator_id: MOD.actor_id });
+  return {
+    episodeId: episode.episode_id,
+    modelSeats: episode.seats
+      .filter((s) => s.snapshot.participant_kind === 'MODEL')
+      .map((s) => s.snapshot.seat_id),
+    moderatorSeat: `${episode.episode_id}-moderator`,
+  };
+}
+
+/** Drive an episode to CROSS_EXAMINATION, where public turns are permitted. */
+export async function openRoundAtCrossExam(
+  episodeId: string,
+  topic = 'Is the floor deterministic?',
+): Promise<void> {
+  await executeCommand(episodeId, cmd('START_EPISODE'));
+  await executeCommand(episodeId, cmd('OPEN_ROUND', { topic }));
   for (let i = 0; i < 5; i += 1) {
-    engine.execute({ command_id: nextId('cmd'), type: 'ADVANCE_PHASE', actor: MOD, payload: {} });
+    await executeCommand(episodeId, cmd('ADVANCE_PHASE'));
   }
+}
+
+/** Unblock a model seat by binding it to a pinned model, then marking ready. */
+export async function pinAndReady(episodeId: string, seatId: string): Promise<void> {
+  await executeCommand(
+    episodeId,
+    cmd('REBIND_SEAT', {
+      seat_id: seatId,
+      provider_id: 'anthropic',
+      model_id: 'claude-test-pinned',
+      model_version: null,
+      capabilities: {
+        streaming: true,
+        tools: true,
+        vision: false,
+        audio: false,
+        context_tokens: 1000,
+      },
+      reason: 'test pin',
+    }),
+  );
+  await executeCommand(episodeId, cmd('MARK_SEAT_READY', { seat_id: seatId }));
+}
+
+export async function stateOf(episodeId: string) {
+  const { engine } = await loadEpisode(episodeId);
+  return engine.state();
+}
+
+export async function eventsOf(episodeId: string) {
+  const { events } = await loadEpisode(episodeId);
+  return events;
+}
+
+export function seatSnapshotOf(
+  events: Awaited<ReturnType<typeof eventsOf>>,
+  seatId: string,
+): SeatSnapshot {
+  const assigned = events.find(
+    (e) => e.type === 'SEAT_ASSIGNED' && (e.payload as { seat_id?: string }).seat_id === seatId,
+  );
+  if (!assigned) throw new Error(`no SEAT_ASSIGNED for ${seatId}`);
+  return (assigned.payload as { seat: SeatSnapshot }).seat;
 }

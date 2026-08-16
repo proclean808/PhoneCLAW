@@ -47,6 +47,13 @@ export const ErrorCode = z.enum([
   'CONTRACT_VIOLATION',
   'IDEMPOTENCY_CONFLICT',
   'ILLEGAL_STATE_TRANSITION',
+  /** No durable store is available. Never downgrade to a volatile one. */
+  'PERSISTENCE_UNAVAILABLE',
+  /** Optimistic-concurrency loss: another writer advanced the log first. */
+  'CONCURRENT_MODIFICATION',
+  /** Actor is not an authorized moderator for this episode. */
+  'NOT_AUTHORIZED',
+  'CORRECTION_NOT_PENDING',
   'FLOOR_NOT_HELD',
   'FLOOR_ALREADY_HELD',
   'FLOOR_LEASE_EXPIRED',

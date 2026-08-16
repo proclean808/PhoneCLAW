@@ -1,8 +1,9 @@
 # BotCast Arena — AI Team Sports
 
 Platformula.ONE control plane and arena experience, built against the
-`platformula_botcast_master_build` contract (v1.0.0,
-sha256 `263e1e56…7cd697`).
+`platformula_botcast_master_build` contract (**v1.0.1**, sha256
+`63630c4d…751f15`), vendored at
+`contracts/platformula_botcast_master_build.v1.0.1.json` and hash-verified in CI.
 
 The build principle from that contract is the one that shapes this repo:
 **compose commodity substrate, build only the proprietary control plane** — and
@@ -35,7 +36,10 @@ vercel deploy --prod
 directory override is needed once this app is at the repo root; if you keep it
 as a subdirectory, set **Root Directory** to `botcast-arena`.
 
-No environment variables are required to deploy. See
+**`DATABASE_URL` is required.** Provision a Postgres database and set it in the
+Vercel project before the first deploy — without it every route returns `503` by
+design, and the app will not fall back to volatile storage. The schema is
+created automatically on first use. Provider keys are optional; see
 [Provider credentials](#provider-credentials) for what they unlock.
 
 ---
@@ -47,22 +51,32 @@ Runnable and covered by tests, with no credentials of any kind:
 | Capability | Module | Where |
 | --- | --- | --- |
 | Authoritative episode state machine | M02 | `src/lib/arena/engine.ts` |
+| Durable Postgres event log | M02/M06/M11 | `src/lib/arena/store/postgres.ts` |
 | Deterministic floor lease + human barge-in | M02 | `POST /api/episodes/:id/commands` |
-| Idempotent commands (replay ≠ re-transition) | M02 | `src/lib/arena/ledger.ts` |
-| Append-only ledger, non-destructive corrections | M06 | `GET /api/episodes/:id/events` |
-| Replay rebuilds derived state from the log alone | M01/M06 | `GET /api/episodes/:id/replay` |
+| Idempotent commands, durable across instances | M02 | `src/lib/arena/service.ts` |
+| Correction authority: PROPOSED → APPROVED/REJECTED | M06 | `src/lib/arena/engine.ts` |
+| Replay rebuilds state from the log alone | M01/M06 | `GET /api/episodes/:id/replay` |
+| Immutable seat snapshots + rebind/scope/replace events | M05 | `src/lib/contracts/persona.ts` |
 | Sealed answers + forward-only phase machine | M07 | `src/lib/arena/engine.ts` |
-| Fail-closed provider binding | M04 | `src/lib/arena/gateway.ts` |
-| Arena console: seats, floor, phases, ledger | M03 | `/episode/:id` |
+| Fail-closed provider binding + measured telemetry | M04 | `src/lib/arena/gateway.ts` |
+| Arena console: seats, floor, phases, corrections | M03 | `/episode/:id` |
 
 Run the acceptance evidence yourself:
 
 ```bash
 npm install
-npm test        # 12 tests, each named for the gate it proves
 npm run typecheck
+BOTCAST_DEV_STORE=file npm test   # 46 tests, each named for the gate it proves
+TEST_DATABASE_URL=postgresql://... npm run test:pg   # durability, real Postgres
 npm run build
 ```
+
+`test:pg` needs `TEST_DATABASE_URL` and **skips loudly** without it — a skipped
+durability suite is not evidence that state is durable.
+
+See [`docs/HANDOFF.md`](docs/HANDOFF.md) for per-gate PASS/BLOCKED results and
+[`docs/BUILD_INTEGRITY_AUDIT.md`](docs/BUILD_INTEGRITY_AUDIT.md) for what is
+real code versus architecture concept.
 
 ## What is deliberately not built
 
@@ -74,17 +88,17 @@ explicitly not a launch dependency.
 page. It requires two cloud providers, a local model, a real phone caller and a
 real external adapter. None are present.
 
-### The one limitation worth knowing before you demo
+### Persistence is required, and there is no fallback
 
-Episode state lives in **process memory**. On Vercel's serverless runtime each
-instance has its own, and cold starts discard it — so an episode can vanish
-between requests, and the console will tell you exactly that when it happens.
+Authoritative episode state is a **Postgres append-only event log**. Set
+`DATABASE_URL` before deploying.
 
-This means the M02 gate *"episode state survives client disconnect/reconnect"*
-is **not met**. It is the single highest-value next change: swap
-`src/lib/arena/store.ts` for a Postgres-backed store and the ledger, replay and
-floor semantics carry over unchanged, because they are already expressed as an
-event log rather than mutable rows.
+With no `DATABASE_URL` a deployed instance returns `503` on every route and
+refuses to create episodes, rather than holding state in memory. The local
+file adapter (`BOTCAST_DEV_STORE=file`) is for development only and is
+**refused outright** in any deployed environment — including Vercel preview
+builds. That refusal is deliberate: a fail-closed architecture stops being
+fail-closed the moment there is one convenient way around it.
 
 ---
 
@@ -105,9 +119,17 @@ Set any of these in Vercel project settings to move seats out of `BLOCKED`:
 That is intentional: a system that cannot generate a turn must not describe
 itself as healthy.
 
-Note that adding a key does **not** by itself make model turns work — the
-gateway's call path (M04) is registry and health only. Wiring LiteLLM behind
-`assertBindingUsable` is the next module of real work.
+`POST /api/episodes/:id/turns` performs a real provider call and records
+provider, served model id, request id, latency, token usage and attempts on the
+published turn.
+
+**No successful live provider completion has been observed in this build** — no
+credentials were available. The path is unit-tested against a stubbed transport
+shaped like a real response, which proves telemetry extraction, not that a live
+call succeeds. M04 is recorded as `BLOCKED`, not `PASS`.
+
+`cost_usd` is `null` unless `BOTCAST_MODEL_PRICING` supplies rates. No price
+table ships with the app: a guessed rate would be fabricated telemetry.
 
 ---
 
@@ -121,7 +143,8 @@ gateway's call path (M04) is registry and health only. Wiring LiteLLM behind
 | `GET/POST /api/episodes` | list / create episodes |
 | `GET /api/episodes/:id` | authoritative episode state |
 | `POST /api/episodes/:id/commands` | the only mutation surface |
-| `GET /api/episodes/:id/events?since=N` | incremental ledger read |
+| `POST /api/episodes/:id/turns` | generate a turn through the seat's pinned binding |
+| `GET /api/episodes/:id/events?since=N` | incremental ledger read (sealed answers redacted until reveal) |
 | `GET /api/episodes/:id/replay` | replay timeline + export |
 
 Every failure returns the fail-closed error contract — `code`, `message`, the

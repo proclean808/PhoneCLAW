@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-export function NewEpisodeButton() {
+export function NewEpisodeButton({ disabled = false }: { disabled?: boolean }) {
   const router = useRouter();
   const [title, setTitle] = useState('Opening Night');
   const [pending, setPending] = useState(false);
@@ -37,6 +37,7 @@ export function NewEpisodeButton() {
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           placeholder="Episode title"
+          disabled={disabled}
           style={{
             flex: 1,
             minWidth: 160,
@@ -49,7 +50,7 @@ export function NewEpisodeButton() {
             fontSize: 13,
           }}
         />
-        <button className="primary" onClick={create} disabled={pending}>
+        <button className="primary" onClick={create} disabled={pending || disabled}>
           {pending ? 'Creating…' : 'Create episode'}
         </button>
       </div>

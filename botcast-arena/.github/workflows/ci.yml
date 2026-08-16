@@ -8,6 +8,24 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+
+    # The durability suite runs against a real PostgreSQL server. Without one it
+    # would skip, and a skipped durability test is not evidence of durability.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: botcast_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
       - uses: actions/checkout@v4
 
@@ -21,8 +39,25 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Acceptance tests
+      - name: Acceptance, replay and integrity tests
         run: npm test
+        env:
+          BOTCAST_DEV_STORE: file
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/botcast_test
+
+      - name: Assert the durability suite actually ran
+        # Guards against the Postgres suite silently skipping and CI going green
+        # on an unproven M02 durability gate.
+        run: |
+          set -euo pipefail
+          out=$(npm run test:pg --silent 2>&1)
+          echo "$out"
+          if echo "$out" | grep -qi 'TEST_DATABASE_URL not set'; then
+            echo "::error::Postgres durability suite skipped — durability is unproven."
+            exit 1
+          fi
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/botcast_test
 
       - name: Production build
         run: npm run build
