@@ -172,8 +172,16 @@ integrated. See `docs/BUILD_INTEGRITY_AUDIT.md`.
 ## Evidence attestation
 
 `npm run attest` runs the whole suite and, only if it passes with nothing
-skipped, writes `evidence/attestation.json` binding every referenced artifact to
-its SHA-256 alongside the run id, timestamp, commit and Node version.
+skipped, writes `evidence/attestation.json` binding the work to a **tree hash**
+— a Merkle root over every file in `src`, `tests`, `contracts` and `scripts`,
+plus a second root over the specific artifacts acceptance results reference.
+
+Verification is against the tree hash, **not** a commit SHA. A commit cannot
+work as the key: writing the attestation changes the commit, so the recorded
+value always named the parent. The tree hash is computed from disk and
+deliberately excludes `evidence/`, so writing the attestation cannot change the
+value it records — there is no fixpoint. `commit_informational` is retained as
+metadata and is explicitly not used for verification.
 
 `tests/attestation.test.ts` fails the build when a referenced artifact is
 missing, was never attested, or whose current hash differs from the attested
@@ -186,8 +194,14 @@ produced *"evidence changed since it was attested, so prior PASS results are
 stale"*; removing `tests/integrity.test.ts` failed the same check; restoring
 both returned it to green.
 
-Current attestation: run `a4e202b8-5f70-4cf3-840f-d12613bb6d5e`, 4 artifacts,
-67 passing tests, at commit `db9beba`.
+Proven, not asserted:
+
+- Rewriting `evidence/attestation.json` leaves `source_root` unchanged — the
+  fixpoint is gone.
+- Appending one comment to `src/lib/arena/seal.ts` changes `source_root` and
+  fails the check with *"source changed since it was attested, so prior PASS
+  results are stale"*.
+- Reverting returns it to green.
 
 ---
 

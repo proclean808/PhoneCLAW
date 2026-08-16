@@ -57,12 +57,21 @@ jobs:
           BOTCAST_SEAL_KEY: ${{ secrets.BOTCAST_SEAL_KEY || '0000000000000000000000000000000000000000000000000000000000000000' }}
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/botcast_test
 
-      - name: Fail if attestation drifted from the committed one
+      - name: Fail if the attested tree hash drifted
+        # Compares the tree hash only. run_id and attested_at change on every
+        # run by design, so diffing the whole file would always report drift.
+        # A changed source_root means the committed evidence no longer describes
+        # this tree, which invalidates every PASS that rests on it.
         run: |
           set -euo pipefail
-          if ! git diff --quiet -- evidence/attestation.json; then
-            echo "::notice::attestation artifact hashes changed; commit the regenerated evidence/attestation.json"
-            git --no-pager diff --stat -- evidence/attestation.json
+          committed=$(git show HEAD:botcast-arena/evidence/attestation.json 2>/dev/null \
+            | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8')).tree.source_root" 2>/dev/null || echo none)
+          current=$(node -pe "require('./evidence/attestation.json').tree.source_root")
+          echo "committed source_root: $committed"
+          echo "current   source_root: $current"
+          if [ "$committed" != "$current" ]; then
+            echo "::error::attested tree hash drifted; commit the regenerated evidence/attestation.json"
+            exit 1
           fi
 
       - name: Assert the durability suite actually ran

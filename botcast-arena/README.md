@@ -69,7 +69,7 @@ npm run typecheck
 export TEST_DATABASE_URL=postgresql://...      # a real Postgres
 export BOTCAST_SEAL_KEY=$(openssl rand -hex 32)
 BOTCAST_DEV_STORE=file npm test   # 69 tests, each named for the gate it proves
-npm run attest                    # re-derive evidence/attestation.json
+npm run attest                    # re-derive evidence/attestation.json (tree-hash)
 npm run build
 ```
 

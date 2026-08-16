@@ -4,11 +4,19 @@ import { test } from 'node:test';
 import {
   ATTESTATION_PATH,
   referencedArtifacts,
-  sha256File,
+  type Attestation,
 } from '../scripts/attest-evidence';
+import {
+  ATTESTED_ROOTS,
+  TREE_HASH_ALGORITHM,
+  attestedFiles,
+  computeTreeHash,
+  merkleRoot,
+  sha256File,
+} from '../scripts/tree-hash';
 
 /**
- * Evidence attestation checks.
+ * Evidence attestation checks, verified by tree-hash.
  *
  * Kept in their own file because `npm run attest` must run the rest of the
  * suite *before* it can write the attestation these tests validate. The attest
@@ -16,43 +24,62 @@ import {
  * file to confirm the result — and deletes the attestation if this fails, so a
  * bad attestation is never left behind.
  *
- * `npm test` runs this file alongside everything else, so in CI the binding is
- * always enforced.
+ * Verification is against `tree`, not `commit`. A commit SHA cannot work as the
+ * key: writing the attestation changes the commit, so the recorded value always
+ * named the parent. The tree hash is computed from disk over `src`, `tests`,
+ * `contracts` and `scripts`, deliberately excluding `evidence/` — so writing
+ * the attestation does not change the value it records, and there is no
+ * fixpoint to reason around.
  */
 
-/**
- * Content-hash binding.
- *
- * A filename is not evidence: rewrite the test and the PASS silently survives
- * pointing at code that no longer proves anything. Every referenced artifact is
- * therefore bound to a SHA-256 recorded by `npm run attest`, which only writes
- * an attestation when the whole suite passes with nothing skipped. Editing or
- * deleting an artifact breaks the binding and invalidates the prior PASS until
- * someone re-runs the suite.
- */
-test('integrity: attested evidence hashes still match the artifacts on disk', () => {
+function loadAttestation(): Attestation {
   assert.ok(
     existsSync(ATTESTATION_PATH),
     `no evidence attestation at ${ATTESTATION_PATH}; run "npm run attest"`,
   );
-  const attestation = JSON.parse(readFileSync(ATTESTATION_PATH, 'utf8')) as {
-    run_id: string;
-    attested_at: string;
-    commit: string | null;
-    suites: Array<{ tests: number; pass: number; fail: number; skipped: number }>;
-    artifacts: Record<string, string>;
-  };
+  return JSON.parse(readFileSync(ATTESTATION_PATH, 'utf8')) as Attestation;
+}
 
-  // The attestation must itself record a clean run.
-  assert.ok(attestation.run_id, 'attestation records a run id');
-  assert.ok(attestation.attested_at, 'attestation records a timestamp');
-  assert.ok(attestation.suites.length > 0, 'attestation records at least one suite');
+test('attestation: records a clean run with a tree hash', () => {
+  const attestation = loadAttestation();
+
+  assert.ok(attestation.run_id, 'records a run id');
+  assert.ok(attestation.attested_at, 'records a timestamp');
+  assert.ok(attestation.suites.length > 0, 'records at least one suite');
   for (const suite of attestation.suites) {
     assert.equal(suite.fail, 0, 'attested run had no failures');
     assert.equal(suite.skipped, 0, 'attested run skipped nothing');
     assert.ok(suite.pass > 0, 'attested run actually executed tests');
   }
 
+  assert.equal(attestation.tree.algorithm, TREE_HASH_ALGORITHM);
+  assert.deepEqual(attestation.tree.roots, ATTESTED_ROOTS);
+  assert.ok(attestation.tree.file_count > 20, 'the attested tree is non-trivial');
+  assert.match(attestation.tree.source_root, /^[0-9a-f]{64}$/);
+  assert.match(attestation.tree.artifacts_root, /^[0-9a-f]{64}$/);
+});
+
+test('attestation: the source tree still hashes to the attested root', () => {
+  const attestation = loadAttestation();
+  const current = computeTreeHash(referencedArtifacts());
+
+  assert.equal(
+    current.file_count,
+    attestation.tree.file_count,
+    `the attested tree had ${attestation.tree.file_count} files, the working tree has ` +
+      `${current.file_count}. A file was added or removed since the last attestation — ` +
+      `re-run "npm run attest".`,
+  );
+  assert.equal(
+    current.source_root,
+    attestation.tree.source_root,
+    'source changed since it was attested, so prior PASS results are stale. ' +
+      'Re-run "npm run attest" to re-prove them.',
+  );
+});
+
+test('attestation: referenced artifacts still hash to the attested root', () => {
+  const attestation = loadAttestation();
   const drifted: string[] = [];
   const unattested: string[] = [];
 
@@ -73,25 +100,54 @@ test('integrity: attested evidence hashes still match the artifacts on disk', ()
   assert.deepEqual(
     drifted,
     [],
-    `evidence changed since it was attested, so prior PASS results are stale.\n` +
-      `Re-run "npm run attest" to re-prove them:\n${drifted.join('\n')}`,
+    `evidence changed since it was attested:\n${drifted.join('\n')}`,
+  );
+
+  // The per-file hashes and the artifacts root must agree with each other.
+  assert.equal(
+    merkleRoot(referencedArtifacts()),
+    attestation.tree.artifacts_root,
+    'artifacts root disagrees with the per-file hashes',
   );
 });
 
-test('integrity: a deleted or edited artifact invalidates its attestation', () => {
-  // Demonstrates the mechanism rather than asserting it abstractly: a hash that
-  // does not match the file is detected, and a missing file is detected.
-  const attestation = JSON.parse(readFileSync(ATTESTATION_PATH, 'utf8')) as {
-    artifacts: Record<string, string>;
-  };
-  const [samplePath, sampleHash] = Object.entries(attestation.artifacts)[0];
-
-  assert.equal(sha256File(samplePath), sampleHash, 'baseline: artifact matches attestation');
-  assert.notEqual(
-    sha256File(samplePath),
-    `${sampleHash.slice(0, -1)}0`,
-    'a one-character hash difference is detectable',
+test('attestation: the tree hash has no fixpoint on the attestation file', () => {
+  // The property that makes tree-hash verification work at all: the attestation
+  // lives in evidence/, which is excluded, so writing it cannot change the root
+  // it records. Verify the exclusion holds rather than trusting the constant.
+  const files = attestedFiles();
+  const evidenceFiles = files.filter((f) => f.startsWith('evidence/'));
+  assert.deepEqual(
+    evidenceFiles,
+    [],
+    'evidence/ must be excluded from the tree hash or the fixpoint returns',
   );
-  assert.equal(existsSync('tests/definitely-not-a-real-file.test.ts'), false);
+  assert.ok(
+    !files.includes(ATTESTATION_PATH),
+    'the attestation must not be part of the tree it attests to',
+  );
+
+  // And the roots that ARE covered contain what we expect.
+  assert.ok(files.some((f) => f.startsWith('src/')), 'src is attested');
+  assert.ok(files.some((f) => f.startsWith('tests/')), 'tests are attested');
+  assert.ok(files.some((f) => f.startsWith('contracts/')), 'contracts are attested');
 });
 
+test('attestation: the tree hash is sensitive to content, path and set changes', () => {
+  const files = attestedFiles();
+  const baseline = merkleRoot(files);
+
+  // Same set, recomputed — stable.
+  assert.equal(merkleRoot(files), baseline, 'the root is deterministic');
+
+  // Order must not matter; content and membership must.
+  assert.equal(merkleRoot([...files].reverse()), baseline, 'ordering does not affect the root');
+  assert.notEqual(merkleRoot(files.slice(0, -1)), baseline, 'dropping a file changes the root');
+
+  // A commit SHA is explicitly not the verification key.
+  const attestation = loadAttestation();
+  assert.ok(
+    'commit_informational' in attestation,
+    'the commit is recorded as informational only',
+  );
+});

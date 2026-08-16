@@ -15,25 +15,34 @@
  *
  * Usage:  npm run attest
  */
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { MODULE_MATRIX } from '../src/lib/contracts/modules';
+import { computeTreeHash, sha256File, type TreeHash } from './tree-hash';
+
+export { sha256File } from './tree-hash';
 
 export const ATTESTATION_PATH = 'evidence/attestation.json';
 
 export interface Attestation {
   run_id: string;
   attested_at: string;
-  commit: string | null;
+  /**
+   * What the attestation is verified against. Content-addressed, computed from
+   * disk, and excluding `evidence/` — so writing this file does not change the
+   * value it records.
+   */
+  tree: TreeHash;
+  /**
+   * Informational only, and explicitly NOT the verification key. An attestation
+   * cannot name the commit that contains it, so this always names the parent.
+   * Verification uses `tree` instead.
+   */
+  commit_informational: string | null;
   node_version: string;
   suites: Array<{ command: string; tests: number; pass: number; fail: number; skipped: number }>;
   artifacts: Record<string, string>;
-}
-
-export function sha256File(path: string): string {
-  return createHash('sha256').update(readFileSync(path)).digest('hex');
 }
 
 /** Every artifact any acceptance result depends on. */
@@ -123,7 +132,8 @@ function main(): void {
   const attestation: Attestation = {
     run_id: randomUUID(),
     attested_at: new Date().toISOString(),
-    commit: currentCommit(),
+    tree: computeTreeHash(referencedArtifacts()),
+    commit_informational: currentCommit(),
     node_version: process.version,
     suites: [suite],
     artifacts,
@@ -156,7 +166,11 @@ function main(): void {
   console.log(
     `attested ${Object.keys(artifacts).length} artifacts from ${suite.pass} passing tests`,
   );
-  console.log(`run_id ${attestation.run_id} @ ${attestation.commit ?? 'no commit'}`);
+  console.log(
+    `run_id ${attestation.run_id} · tree ${attestation.tree.source_root.slice(0, 16)}… ` +
+      `(${attestation.tree.file_count} files)`,
+  );
+  console.log(`commit (informational only): ${attestation.commit_informational ?? 'none'}`);
 }
 
 if (process.argv[1]?.endsWith('attest-evidence.ts')) main();

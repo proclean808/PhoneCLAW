@@ -1,7 +1,19 @@
 {
-  "run_id": "8a3b7acf-8cd0-4c59-a3ff-46425e548fc9",
-  "attested_at": "2026-08-16T13:29:54.841Z",
-  "commit": "fd4047a22f45404820451b5d60bc9b1dc5e2e236",
+  "run_id": "06b7f97d-d8ba-4f00-bc44-41d572ba34bf",
+  "attested_at": "2026-08-16T13:36:14.289Z",
+  "tree": {
+    "algorithm": "sha256-merkle-v1",
+    "roots": [
+      "src",
+      "tests",
+      "contracts",
+      "scripts"
+    ],
+    "source_root": "c1e9f9061860374fd55b1b8ccda47d4553ef3570bf41cc43fe4be2460548ac80",
+    "artifacts_root": "27439316402de24eff4ddb80ae9ffaa715f49b1a2c17b6458bd8d2f3706f685d",
+    "file_count": 44
+  },
+  "commit_informational": "2ce455b72506b4459ba6a7bf7030809e97adf508",
   "node_version": "v22.22.2",
   "suites": [
     {
