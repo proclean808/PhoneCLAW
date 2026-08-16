@@ -49,7 +49,8 @@ echo "==> Creating GitHub repository: $REPO_NAME"
 gh repo create "$REPO_NAME" --private --description "$DESCRIPTION" --source=. --remote=origin --push
 
 echo "==> Linking and deploying to Vercel"
-vercel link --yes --project "$REPO_NAME"
+# Non-fatal: if the project does not exist yet, `vercel deploy --yes` creates it.
+vercel link --yes --project "$REPO_NAME" || true
 vercel deploy --prod --yes
 
 cat <<'DONE'
