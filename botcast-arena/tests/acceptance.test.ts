@@ -226,6 +226,7 @@ test('M02: the episode kill switch blocks further live commands', async () => {
 // ------------------------------------------------------- M07 sealed answers
 
 test('M07: sealed answers stay sealed until the protocol permits reveal', async () => {
+  process.env.BOTCAST_SEAL_KEY = 'a'.repeat(64);
   const { episodeId, moderatorSeat } = await newEpisode();
   await executeCommand(episodeId, cmd('START_EPISODE'));
   await executeCommand(episodeId, cmd('OPEN_ROUND', { topic: 'Sealed round' }));
@@ -249,33 +250,38 @@ test('M07: sealed answers stay sealed until the protocol permits reveal', async 
     (e) => e.type === 'SEALED_ANSWERS_REVEALED',
   );
   assert.ok(revealed);
+  delete process.env.BOTCAST_SEAL_KEY;
 });
 
-test('M07: sealed answer text is not readable through the events API before reveal', async () => {
-  const { redactSealedAnswers } = await import('../src/lib/arena/engine');
-  const { episodeId, moderatorSeat } = await newEpisode();
-  await executeCommand(episodeId, cmd('START_EPISODE'));
-  await executeCommand(episodeId, cmd('OPEN_ROUND', { topic: 'Sealed round' }));
-  await executeCommand(episodeId, cmd('ADVANCE_PHASE'));
-  await executeCommand(episodeId, cmd('ADVANCE_PHASE'));
-  await executeCommand(
-    episodeId,
-    cmd('SUBMIT_SEALED_ANSWER', { seat_id: moderatorSeat, text: 'TOPSECRETANSWER' }),
-  );
+test('M07: the ledger never contains sealed plaintext before reveal', async () => {
+  process.env.BOTCAST_SEAL_KEY = 'a'.repeat(64);
+  try {
+    const { episodeId, moderatorSeat } = await newEpisode();
+    await executeCommand(episodeId, cmd('START_EPISODE'));
+    await executeCommand(episodeId, cmd('OPEN_ROUND', { topic: 'Sealed round' }));
+    await executeCommand(episodeId, cmd('ADVANCE_PHASE'));
+    await executeCommand(episodeId, cmd('ADVANCE_PHASE'));
+    await executeCommand(
+      episodeId,
+      cmd('SUBMIT_SEALED_ANSWER', { seat_id: moderatorSeat, text: 'TOPSECRETANSWER' }),
+    );
 
-  const beforeReveal = redactSealedAnswers(await eventsOf(episodeId));
-  assert.ok(
-    !JSON.stringify(beforeReveal).includes('TOPSECRETANSWER'),
-    'sealed text must not be exposed before reveal',
-  );
-  // The commitment hash is present, so the text can be verified after reveal.
-  const submitted = beforeReveal.find((e) => e.type === 'SEALED_ANSWER_SUBMITTED');
-  assert.ok((submitted?.payload as { commitment?: string }).commitment);
+    const beforeReveal = await eventsOf(episodeId);
+    assert.ok(
+      !JSON.stringify(beforeReveal).includes('TOPSECRETANSWER'),
+      'plaintext is never written to the ledger',
+    );
+    const submitted = beforeReveal.find((e) => e.type === 'SEALED_ANSWER_SUBMITTED');
+    assert.ok((submitted?.payload as { commitment?: string }).commitment);
+    assert.ok((submitted?.payload as { envelope?: unknown }).envelope);
 
-  await executeCommand(episodeId, cmd('ADVANCE_PHASE'));
-  await executeCommand(episodeId, cmd('REVEAL_SEALED_ANSWERS'));
-  const afterReveal = redactSealedAnswers(await eventsOf(episodeId));
-  assert.ok(JSON.stringify(afterReveal).includes('TOPSECRETANSWER'));
+    await executeCommand(episodeId, cmd('ADVANCE_PHASE'));
+    await executeCommand(episodeId, cmd('REVEAL_SEALED_ANSWERS'));
+    const afterReveal = await eventsOf(episodeId);
+    assert.ok(JSON.stringify(afterReveal).includes('TOPSECRETANSWER'));
+  } finally {
+    delete process.env.BOTCAST_SEAL_KEY;
+  }
 });
 
 test('M07: a minority report survives after final answers', async () => {

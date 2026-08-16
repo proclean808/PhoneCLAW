@@ -18,10 +18,12 @@ full at the end.
 ```bash
 cd botcast-arena
 npm ci
-npm run typecheck                 # clean
-BOTCAST_DEV_STORE=file npm test   # 46 passing, 0 failing
-TEST_DATABASE_URL=postgresql://... npm run test:pg   # 5 passing, real Postgres
-npm run build                     # production build succeeds
+npm run typecheck
+export TEST_DATABASE_URL=postgresql://...   # a real Postgres
+export BOTCAST_SEAL_KEY=$(openssl rand -hex 32)
+BOTCAST_DEV_STORE=file npm test   # 69 passing, 0 failing, 0 skipped
+npm run attest                    # re-derives evidence/attestation.json
+npm run build
 ```
 
 `npm run test:pg` requires `TEST_DATABASE_URL`. It **skips loudly** when unset
@@ -95,11 +97,37 @@ now fails the build if any acceptance result cites a test file that is not on
 disk, so this class of defect cannot recur silently.
 
 **DEFECT-002 — sealed answer text leaked through the idempotency fingerprint
-(FIXED this session).** `SUBMIT_SEALED_ANSWER` stamped a `__cmd_fingerprint`
-onto its own event payload containing the raw command JSON — including the
-sealed text — so the text was readable through the events API before reveal,
-despite `redactSealedAnswers` stripping the `sealed_text` field. The fingerprint
-is now a SHA-256 digest. Found by `acceptance.test.ts`.
+(FIXED).** `SUBMIT_SEALED_ANSWER` stamped a `__cmd_fingerprint` onto its own
+event payload containing the raw command JSON — including the sealed text — so
+the text was readable before reveal despite the `sealed_text` field being
+redacted. The fingerprint is now a SHA-256 digest.
+
+**DEFECT-003 — sealed plaintext was readable in database rows (FIXED).** The
+whole-system leak sweep showed that redaction could never satisfy the
+"no sentinel in database rows" requirement, because the plaintext was genuinely
+persisted and merely filtered on read. Anyone with a `psql` prompt could read a
+sealed answer, and every future read path had to remember to redact.
+
+Sealing is now structural. `SUBMIT_SEALED_ANSWER` stores an AES-256-GCM
+envelope plus a SHA-256 commitment and **no plaintext at all**; the engine
+decrypts at reveal and writes the text into `SEALED_ANSWERS_REVEALED`, so replay
+after a reveal needs no key while point-in-time replay before one still shows
+only commitments. Without `BOTCAST_SEAL_KEY` a sealed submission is refused
+(`SEAL_UNAVAILABLE`) rather than stored in the clear, and a tampered envelope
+raises `SEAL_COMMITMENT_MISMATCH` rather than returning other text.
+
+Verified by `tests/sealed-leak.test.ts`, which plants a run-unique sentinel and
+asserts zero occurrences across episode state, event stream, raw log, replay
+output, idempotency records, on-disk store, console output, exception messages
+and stack traces, and — via a table-wide `LIKE` probe — every Postgres row.
+After reveal it asserts the sentinel exists in exactly one row, the reveal
+event.
+
+**AUDIT-002 — seven PASS gates had prose-only evidence (FIXED).** The new
+evidence-declaration guard rejected seven gates whose "evidence" was a
+statement rather than something runnable — including "Scores remain
+independently inspectable" and "Secrets are not stored in client code". Each
+now has an executable guard in `tests/integrity.test.ts`.
 
 **Open objection (M04).** M04 cannot reach PASS on assertion. Its call path is
 unit-tested against a stubbed transport shaped like a real Anthropic response;
@@ -138,6 +166,28 @@ integrated. See `docs/BUILD_INTEGRITY_AUDIT.md`.
 **Tests and docs**
 - `tests/{acceptance,replay,postgres,integrity}.test.ts`, `tests/helpers.ts`
 - `docs/BUILD_INTEGRITY_AUDIT.md`, `docs/HANDOFF.md`
+
+---
+
+## Evidence attestation
+
+`npm run attest` runs the whole suite and, only if it passes with nothing
+skipped, writes `evidence/attestation.json` binding every referenced artifact to
+its SHA-256 alongside the run id, timestamp, commit and Node version.
+
+`tests/attestation.test.ts` fails the build when a referenced artifact is
+missing, was never attested, or whose current hash differs from the attested
+one. A filename is not evidence: rewriting a test used to leave its PASS intact,
+pointing at code that no longer proved anything. Now a changed or deleted
+artifact invalidates the prior PASS until someone re-runs the suite.
+
+Demonstrated, not asserted: appending one comment line to `tests/replay.test.ts`
+produced *"evidence changed since it was attested, so prior PASS results are
+stale"*; removing `tests/integrity.test.ts` failed the same check; restoring
+both returned it to green.
+
+Current attestation: run `a4e202b8-5f70-4cf3-840f-d12613bb6d5e`, 4 artifacts,
+67 passing tests, at commit `db9beba`.
 
 ---
 

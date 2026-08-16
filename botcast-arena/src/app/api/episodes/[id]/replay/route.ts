@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { materialize, redactSealedAnswers } from '@/lib/arena/engine';
+import { materialize } from '@/lib/arena/engine';
 import { loadEpisode } from '@/lib/arena/service';
 import { respondToError } from '../../../_respond';
 
@@ -27,7 +27,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
 
     return NextResponse.json({
       ok: true,
-      timeline: redactSealedAnswers(events).map((event) => ({
+      timeline: events.map((event) => ({
         ...event,
         superseded: supersededSequences.includes(event.sequence),
       })),

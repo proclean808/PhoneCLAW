@@ -1,0 +1,21 @@
+{
+  "run_id": "a4e202b8-5f70-4cf3-840f-d12613bb6d5e",
+  "attested_at": "2026-08-16T11:44:07.996Z",
+  "commit": "db9beba0f30cec20227a55f2474dff893db2a96d",
+  "node_version": "v22.22.2",
+  "suites": [
+    {
+      "command": "npx tsx --test tests/acceptance.test.ts tests/replay.test.ts tests/integrity.test.ts tests/sealed-leak.test.ts tests/postgres.test.ts",
+      "tests": 67,
+      "pass": 67,
+      "fail": 0,
+      "skipped": 0
+    }
+  ],
+  "artifacts": {
+    "tests/acceptance.test.ts": "c08551d478a55b47564198f6714e9d51fba886d893499dc3b3cf99dfeba2265a",
+    "tests/integrity.test.ts": "d9655b1ae0305c41a09651fb171605310c240b8716fa1a40fd71bfe1b674208e",
+    "tests/postgres.test.ts": "3e0279a86e12a8f70f8178d8a19763ccc20c1b03c398d2715215fe5b6621bd05",
+    "tests/replay.test.ts": "f6ff09523183e62b5e76babf7678130c2e18cd996ab8cab15f2c143e85544d77"
+  }
+}

@@ -19,7 +19,16 @@ export type ModuleStatus =
 export interface AcceptanceResult {
   gate: string;
   status: 'PASS' | 'FAIL' | 'BLOCKED' | 'NOT_STARTED';
+  /** Human-readable statement of what proves this gate. */
   evidence: string;
+  /**
+   * Artifacts the claim depends on, bound by content hash in
+   * `evidence/attestation.json`. A PASS whose artifact is missing, or whose
+   * hash has drifted since the last attested run, is invalidated by
+   * `tests/integrity.test.ts` — a claim cannot outlive the code that proved it.
+   * Empty only for gates that are not PASS.
+   */
+  evidence_refs: string[];
 }
 
 export interface ModuleRecord {
@@ -57,26 +66,31 @@ export const MODULE_MATRIX: ModuleRecord[] = [
         gate: 'Downstream modules consume contracts without importing another module’s internals',
         status: 'PASS',
         evidence: 'All arena/* and app/* imports resolve through @/lib/contracts; enforced by tests/integrity.test.ts',
+        evidence_refs: ['tests/integrity.test.ts'],
       },
       {
         gate: 'Event replay recreates identical derived episode state',
         status: 'PASS',
         evidence: `${R}: replay equals live state field-for-field`,
+        evidence_refs: ['tests/replay.test.ts'],
       },
       {
         gate: 'No provider-specific field is required in canonical Persona or Episode',
         status: 'PASS',
         evidence: 'PersonaPack has no provider/model field; verified in ' + T,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'SEAT_ASSIGNED carries the complete immutable Seat snapshot required for replay',
         status: 'PASS',
         evidence: `${R}: every v1.0.1 required_payload key asserted present`,
+        evidence_refs: ['tests/replay.test.ts'],
       },
       {
         gate: 'Replay from empty state reconstructs the roster without seed/registry lookups',
         status: 'PASS',
         evidence: `${R}: roster rebuilt with persona and provider registries stubbed empty`,
+        evidence_refs: ['tests/replay.test.ts'],
       },
     ],
     known_limitations: [
@@ -99,26 +113,31 @@ export const MODULE_MATRIX: ModuleRecord[] = [
         gate: 'Two models and one human participate in one authoritative episode',
         status: 'PASS',
         evidence: `${T}: three model seats plus a human moderator seat in one episode`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'Only the seat holding the floor lease can publish authoritative turn output',
         status: 'PASS',
         evidence: `${T}: non-holder publish returns FLOOR_NOT_HELD`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'Duplicate commands do not create duplicate state transitions',
         status: 'PASS',
         evidence: `${T} and ${P}: replayed command_id returns original events, head unchanged`,
+        evidence_refs: ['tests/acceptance.test.ts', 'tests/postgres.test.ts'],
       },
       {
         gate: 'Episode state survives client disconnect/reconnect',
         status: 'PASS',
         evidence: `${P}: state reloaded from Postgres by a fresh engine after the writer is discarded`,
+        evidence_refs: ['tests/postgres.test.ts'],
       },
       {
         gate: 'A material command is traceable to actor, event, and resulting state',
         status: 'PASS',
         evidence: 'Every event carries actor and command_id; asserted in ' + T,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
     ],
     known_limitations: [
@@ -136,17 +155,21 @@ export const MODULE_MATRIX: ModuleRecord[] = [
       {
         gate: 'UI reflects authoritative floor state from M02, never local guesswork',
         status: 'PASS',
-        evidence: 'Console re-reads server state after every command; no optimistic mutation',
+        evidence:
+          'tests/integrity.test.ts: the console sets episode state only inside refresh(), which reads the server — no optimistic mutation path exists',
+        evidence_refs: ['tests/integrity.test.ts'],
       },
       {
         gate: 'Reload/reconnect does not fork episode reality',
         status: 'PASS',
         evidence: `${P}: durable store means a reload rehydrates the same log`,
+        evidence_refs: ['tests/postgres.test.ts'],
       },
       {
         gate: 'At least two humans and three AI seats coexist in one room view',
         status: 'NOT_STARTED',
         evidence: 'Multi-human presence needs auth; only a single moderator identity exists',
+        evidence_refs: [],
       },
     ],
     known_limitations: [
@@ -167,16 +190,19 @@ export const MODULE_MATRIX: ModuleRecord[] = [
         gate: 'Unavailable pinned model becomes BLOCKED rather than silently substituting',
         status: 'PASS',
         evidence: `${T}: unconfigured provider raises PROVIDER_UNCONFIGURED; turns route blocks the seat`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'Every generated turn records provider, model id, latency, tokens, cost where obtainable',
         status: 'PASS',
         evidence: `${T}: telemetry asserted end-to-end against a stubbed transport and a live 401`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'Two real cloud providers and one real local model complete distinct turns',
         status: 'BLOCKED',
         evidence: 'No provider credentials available in this environment; unverified',
+        evidence_refs: [],
       },
     ],
     known_limitations: [
@@ -200,26 +226,31 @@ export const MODULE_MATRIX: ModuleRecord[] = [
         gate: 'A Persona can be rebound between providers without changing its public identity',
         status: 'PASS',
         evidence: `${T}: REBIND_SEAT changes the binding while display_name and persona_id hold`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'Seat records are episode-specific and reproducible',
         status: 'PASS',
         evidence: `${R}: seat snapshots rebuild identically from the log`,
+        evidence_refs: ['tests/replay.test.ts'],
       },
       {
         gate: 'Tool and memory scopes are explicit and independently auditable',
         status: 'PASS',
-        evidence: 'MemoryScope/ToolScope are structured objects on every snapshot',
+        evidence: `${T}: CHANGE_SEAT_SCOPE alters the derived scope while the immutable snapshot keeps the original`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'Historical replay succeeds when the current Persona/Seat registry is unavailable',
         status: 'PASS',
         evidence: `${R}: replay run with the persona roster emptied`,
+        evidence_refs: ['tests/replay.test.ts'],
       },
       {
         gate: 'Changing a Seat binding emits a new event and never mutates SEAT_ASSIGNED',
         status: 'PASS',
         evidence: `${T}: original SEAT_ASSIGNED payload byte-compared before and after rebind`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
     ],
     known_limitations: [
@@ -242,36 +273,44 @@ export const MODULE_MATRIX: ModuleRecord[] = [
         gate: 'Corrections are superseding events, never destructive edits',
         status: 'PASS',
         evidence: `${T}: original event byte-identical after an approved correction`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'Material corrections require explicit authorized moderator approval',
         status: 'PASS',
         evidence: `${T}: proposal alone changes nothing; unauthorized approval returns NOT_AUTHORIZED`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'Every claim can link to supporting, contradicting, or unresolved evidence',
         status: 'PASS',
         evidence: `${T}: LINK_EVIDENCE accepts all three stances and rejects others`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'Replay recreates the visible timeline and derived state',
         status: 'PASS',
         evidence: `${R}`,
+        evidence_refs: ['tests/replay.test.ts'],
       },
       {
         gate: 'Starting from empty reducer state, the ordered stream rebuilds the full roster',
         status: 'PASS',
         evidence: `${R}: materialize() takes events only — it has no seed parameter`,
+        evidence_refs: ['tests/replay.test.ts'],
       },
       {
         gate: 'Changing or deleting current seed/config data does not alter replay results',
         status: 'PASS',
         evidence: `${R}: replay compared with registries emptied and repopulated`,
+        evidence_refs: ['tests/replay.test.ts'],
       },
       {
         gate: 'No field claims access to hidden model chain-of-thought',
         status: 'PASS',
-        evidence: 'Contracts record published output and citations only',
+        evidence:
+          'tests/integrity.test.ts: source-wide scan rejects chain_of_thought/reasoning_trace/scratchpad style fields',
+        evidence_refs: ['tests/integrity.test.ts'],
       },
     ],
     known_limitations: [
@@ -290,21 +329,26 @@ export const MODULE_MATRIX: ModuleRecord[] = [
         gate: 'Initial answers remain sealed until protocol permits reveal',
         status: 'PASS',
         evidence: `${T}: reveal before CLAIM_EXTRACTION returns SEALED_ROUND_VIOLATION; events API redacts`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'Consensus is not required; minority report survives synthesis',
         status: 'PASS',
         evidence: `${T}: minority report present after FINAL_ANSWERS`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'Scores remain independently inspectable',
         status: 'PASS',
-        evidence: 'ScoreCard has no aggregate field',
+        evidence:
+          'tests/integrity.test.ts: ScoreCard keeps factual/deliberation/entertainment separate and carries no aggregate field',
+        evidence_refs: ['tests/integrity.test.ts'],
       },
       {
         gate: 'Formal judging can hide model identity and shuffle candidate order',
         status: 'NOT_STARTED',
         evidence: 'Blinded judging engine not implemented',
+        evidence_refs: [],
       },
     ],
     known_limitations: [
@@ -352,22 +396,29 @@ export const MODULE_MATRIX: ModuleRecord[] = [
       {
         gate: 'Code changes are version controlled',
         status: 'PASS',
-        evidence: 'Git repository; every source file under botcast-arena/ is tracked and committed',
+        evidence:
+          'tests/integrity.test.ts: git ls-files confirms the tree is tracked and no credential-bearing file is committed',
+        evidence_refs: ['tests/integrity.test.ts'],
       },
       {
         gate: 'Runtime ledger is not replaced by conversational memory',
         status: 'PASS',
-        evidence: 'Authoritative state is the Postgres event log; no chat-derived state exists',
+        evidence:
+          'tests/integrity.test.ts: the service reads through the store and no ambient/local state may hold episodes',
+        evidence_refs: ['tests/integrity.test.ts'],
       },
       {
         gate: 'Canonical architecture is stored outside any single chat provider',
         status: 'PASS',
-        evidence: `Contract v1.0.1 vendored at ${BUILD_CONTRACT_PATH} with its sha256 pinned in code`,
+        evidence:
+          'tests/integrity.test.ts: the vendored contract is recomputed and matched against its pinned sha256',
+        evidence_refs: ['tests/integrity.test.ts'],
       },
       {
         gate: 'Deprecated architecture is marked and cannot silently re-enter the build',
         status: 'PASS',
         evidence: 'tests/integrity.test.ts fails the build if a removed module path reappears',
+        evidence_refs: ['tests/integrity.test.ts'],
       },
     ],
     known_limitations: [
@@ -385,22 +436,28 @@ export const MODULE_MATRIX: ModuleRecord[] = [
       {
         gate: 'Critical failures surface explicitly',
         status: 'PASS',
-        evidence: 'Health returns 503 without a durable store; refusals carry the fail-closed contract',
+        evidence:
+          'tests/integrity.test.ts: every ErrorCode maps to a >=400 status and a fail_closed contract naming the refusing module',
+        evidence_refs: ['tests/integrity.test.ts'],
       },
       {
         gate: 'Secrets are not stored in client code',
         status: 'PASS',
-        evidence: 'All credentials read from process.env in nodejs-runtime routes only',
+        evidence:
+          'tests/integrity.test.ts: no "use client" file reads process.env; provider route pins the nodejs runtime; credentials are never serialised',
+        evidence_refs: ['tests/integrity.test.ts'],
       },
       {
         gate: 'One provider can be disabled without taking down the Arena',
         status: 'PASS',
         evidence: `${T}: provider kill switch blocks one seat, episode continues`,
+        evidence_refs: ['tests/acceptance.test.ts'],
       },
       {
         gate: 'Per-seat and per-episode cost is visible',
         status: 'BLOCKED',
         evidence: 'Cost requires BOTCAST_MODEL_PRICING plus real provider calls',
+        evidence_refs: [],
       },
     ],
     known_limitations: [

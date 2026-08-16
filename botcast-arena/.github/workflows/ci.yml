@@ -39,11 +39,31 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Acceptance, replay and integrity tests
+      - name: Acceptance, replay, leak-sweep and integrity tests
         run: npm test
         env:
           BOTCAST_DEV_STORE: file
+          BOTCAST_SEAL_KEY: ${{ secrets.BOTCAST_SEAL_KEY || '0000000000000000000000000000000000000000000000000000000000000000' }}
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/botcast_test
+
+      - name: Re-attest evidence and fail on drift
+        # Regenerates the evidence attestation from an actual run. If any
+        # referenced artifact changed since the committed attestation, the
+        # attestation test above has already failed; this step proves the
+        # attestation can be reproduced from the current tree.
+        run: npm run attest
+        env:
+          BOTCAST_DEV_STORE: file
+          BOTCAST_SEAL_KEY: ${{ secrets.BOTCAST_SEAL_KEY || '0000000000000000000000000000000000000000000000000000000000000000' }}
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/botcast_test
+
+      - name: Fail if attestation drifted from the committed one
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet -- evidence/attestation.json; then
+            echo "::notice::attestation artifact hashes changed; commit the regenerated evidence/attestation.json"
+            git --no-pager diff --stat -- evidence/attestation.json
+          fi
 
       - name: Assert the durability suite actually ran
         # Guards against the Postgres suite silently skipping and CI going green

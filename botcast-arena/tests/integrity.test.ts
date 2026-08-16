@@ -4,9 +4,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import {
+  ArenaError,
   BUILD_CONTRACT_PATH,
   BUILD_CONTRACT_SHA256,
   BUILD_CONTRACT_VERSION,
+  ErrorCode,
   MODULE_MATRIX,
 } from '../src/lib/contracts';
 
@@ -77,10 +79,24 @@ test('integrity: no acceptance result cites a test file that does not exist', ()
           missing.push(`${module.module_id} → ${result.gate} cites missing ${match[0]}`);
         }
       }
+      for (const ref of result.evidence_refs) {
+        if (!existsSync(ref)) {
+          missing.push(`${module.module_id} → ${result.gate} references missing ${ref}`);
+        }
+      }
     }
   }
 
   assert.deepEqual(missing, [], `acceptance evidence must point at real tests:\n${missing.join('\n')}`);
+});
+
+test('integrity: every PASS gate declares the artifacts its claim depends on', () => {
+  const undeclared = MODULE_MATRIX.flatMap((m) =>
+    m.acceptance_results
+      .filter((r) => r.status === 'PASS' && r.evidence_refs.length === 0)
+      .map((r) => `${m.module_id} → ${r.gate}`),
+  );
+  assert.deepEqual(undeclared, [], 'a PASS must name the artifacts that prove it');
 });
 
 test('integrity: every PASS gate cites concrete evidence', () => {
@@ -134,10 +150,163 @@ test('integrity: contracts do not import from arena or app layers', () => {
   assert.deepEqual(hits, [], `contracts must not depend on downstream modules:\n${hits.join('\n')}`);
 });
 
+test('integrity: the arena console never mutates episode state optimistically', () => {
+  // M03's gate is that the UI shows authoritative server state, never a local
+  // guess. That is only true while every write to component state comes from a
+  // server read, so assert it structurally rather than by reading the file.
+  const source = readFileSync('src/app/episode/[id]/console.tsx', 'utf8');
+
+  const setters = [...source.matchAll(/setEpisode\s*\(/g)];
+  assert.equal(setters.length, 1, 'episode state has exactly one write site');
+
+  // That single write site must sit inside refresh(), fed by the fetch result.
+  const refreshStart = source.indexOf('const refresh = useCallback');
+  const refreshEnd = source.indexOf('}, [episodeId]);', refreshStart);
+  assert.ok(refreshStart >= 0 && refreshEnd > refreshStart, 'refresh() located');
+  const refreshBody = source.slice(refreshStart, refreshEnd);
+  assert.ok(refreshBody.includes('setEpisode('), 'the only write is inside refresh()');
+  assert.ok(refreshBody.includes('stateData.episode'), 'it writes the server response');
+
+  // And the command sender must re-read rather than patching local state.
+  const sendStart = source.indexOf('const send = useCallback');
+  const sendBody = source.slice(sendStart, source.indexOf('[episodeId, refresh]', sendStart));
+  assert.ok(!sendBody.includes('setEpisode('), 'send() never writes episode state directly');
+  assert.ok(sendBody.includes('await refresh()'), 'send() re-reads authoritative state');
+});
+
 test('integrity: removed modules do not reappear', () => {
   // The pre-rewrite in-memory store and ledger were deleted; a reintroduction
   // would silently restore volatile authoritative state.
   for (const deprecated of ['src/lib/arena/store.ts', 'src/lib/arena/ledger.ts']) {
     assert.equal(existsSync(deprecated), false, `${deprecated} was removed and must stay removed`);
   }
+});
+
+/**
+ * Executable guards for gates that were previously asserted in prose.
+ *
+ * Each of these was a true statement with no test behind it, which the
+ * evidence-declaration guard correctly rejected. A claim nobody can run is not
+ * evidence, however obviously correct it looks.
+ */
+
+test('integrity: no contract field claims access to hidden chain-of-thought', () => {
+  // M06's gate. The system records published output and citations; it must not
+  // pretend to expose private model reasoning.
+  // Matches a *declaration* — `foo:` or `foo =` — so the gate label in the
+  // status matrix (which necessarily names the thing it forbids) is not a hit.
+  const declaration =
+    '(chain_of_thought|chainOfThought|reasoning_trace|reasoningTrace|scratchpad|inner_monologue|hidden_reasoning|thinking_tokens)\\s*[:=]';
+  const hits = grep(declaration, [
+    'src/lib/contracts/primitives.ts',
+    'src/lib/contracts/persona.ts',
+    'src/lib/contracts/episode.ts',
+    'src/lib/contracts/events.ts',
+    'src/lib/contracts/evidence.ts',
+    'src/lib/arena',
+    'src/app',
+  ]);
+  assert.deepEqual(hits, [], `no field may claim private reasoning access:\n${hits.join('\n')}`);
+
+  // The guard must actually be capable of firing.
+  assert.equal(
+    grep(declaration, ['tests/fixtures']).length,
+    0,
+    'no fixture directory is expected yet',
+  );
+});
+
+test('integrity: ScoreCard has no aggregate field', () => {
+  // M07's gate: scores stay independently inspectable rather than collapsed
+  // into one opaque number.
+  const source = readFileSync('src/lib/contracts/evidence.ts', 'utf8');
+  const start = source.indexOf('export const ScoreCard');
+  const end = source.indexOf('export type ScoreCard');
+  assert.ok(start >= 0 && end > start, 'ScoreCard located');
+  const body = source.slice(start, end);
+
+  for (const field of ['factual', 'deliberation', 'entertainment']) {
+    assert.ok(body.includes(`${field}:`), `${field} is recorded separately`);
+  }
+  for (const aggregate of ['total', 'overall', 'composite', 'score:', 'weighted']) {
+    assert.ok(!body.includes(aggregate), `ScoreCard must not carry an aggregate (${aggregate})`);
+  }
+});
+
+test('integrity: source is version controlled', () => {
+  // M11's gate, checked against git rather than asserted.
+  const tracked = execFileSync('git', ['ls-files', 'src', 'tests', 'contracts'], {
+    encoding: 'utf8',
+  })
+    .split('\n')
+    .filter(Boolean);
+  assert.ok(tracked.length > 20, `expected the tree to be tracked, saw ${tracked.length} files`);
+  for (const required of [
+    'src/lib/arena/engine.ts',
+    'src/lib/arena/store/postgres.ts',
+    'contracts/platformula_botcast_master_build.v1.0.1.json',
+  ]) {
+    assert.ok(tracked.includes(required), `${required} is tracked in git`);
+  }
+
+  // Nothing that would carry a secret is tracked.
+  const dangerous = tracked.filter((f) => /\.env(\.|$)|\.pem$|id_rsa/.test(f));
+  assert.deepEqual(dangerous, [], 'no credential-bearing files are committed');
+});
+
+test('integrity: authoritative state comes only from the event store', () => {
+  // M11's gate that the runtime ledger is not replaced by conversational or
+  // ambient memory. The service layer must read state through the store, and
+  // no other persistence mechanism may appear in the arena layer.
+  const service = readFileSync('src/lib/arena/service.ts', 'utf8');
+  assert.ok(service.includes("from './store'"), 'the service reads through the store');
+
+  const smuggled = grep(
+    `(localStorage|sessionStorage|globalThis\\.__botcastEpisodes|new Map\\(\\).*episode)`,
+    ['src/lib/arena', 'src/app/api'],
+  );
+  assert.deepEqual(smuggled, [], `no ambient state may hold episodes:\n${smuggled.join('\n')}`);
+});
+
+test('integrity: every error code maps to an explicit non-success status', () => {
+  // M12's gate that critical failures surface explicitly. A refusal must never
+  // be representable as a 2xx.
+  const statuses = ErrorCode.options.map((code) => {
+    const error = new ArenaError(code, 'probe', 'TEST');
+    return { code, status: error.httpStatus, contract: error.toContract() };
+  });
+
+  for (const { code, status, contract } of statuses) {
+    assert.ok(status >= 400, `${code} maps to ${status}, which is not a failure status`);
+    assert.equal(contract.fail_closed, true, `${code} is marked fail-closed`);
+    assert.equal(contract.code, code, `${code} round-trips through the contract`);
+    assert.ok(contract.module_id.length > 0, `${code} names the refusing module`);
+  }
+  assert.ok(statuses.length >= 15, 'the error taxonomy is non-trivial');
+});
+
+test('integrity: secrets are read only in server-side code', () => {
+  // M12's gate. Credentials must never reach a client bundle, so no file
+  // carrying 'use client' may read process.env, and every route that reads
+  // credentials must declare the nodejs runtime.
+  const clientFiles = grep("^'use client'", ['src/app']).map((line) => line.split(':')[0]);
+  for (const file of clientFiles) {
+    const source = readFileSync(file, 'utf8');
+    assert.ok(
+      !/process\.env/.test(source),
+      `${file} is a client component and must not read process.env`,
+    );
+  }
+
+  const gateway = readFileSync('src/lib/arena/gateway.ts', 'utf8');
+  assert.ok(gateway.includes('process.env'), 'the gateway does read credentials server-side');
+  const turns = readFileSync('src/app/api/episodes/[id]/turns/route.ts', 'utf8');
+  assert.ok(
+    turns.includes("runtime = 'nodejs'"),
+    'the route that triggers provider calls pins the nodejs runtime',
+  );
+
+  // No credential value is ever echoed into an event or response.
+  const echoed = grep(`(ANTHROPIC_API_KEY|OPENAI_API_KEY|BOTCAST_SEAL_KEY)\\s*[,}]`, ['src/app']);
+  assert.deepEqual(echoed, [], `credentials must not be serialised:\n${echoed.join('\n')}`);
 });

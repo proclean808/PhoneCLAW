@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { seal, unseal, type SealedEnvelope } from './seal';
 import {
   ArenaError,
   ROUND_PHASE_ORDER,
@@ -75,6 +76,7 @@ export function materialize(events: readonly EpisodeEvent[]): Episode {
     floor: null,
     turns: [],
     corrections: [],
+    sealed_answers: [],
     stop_conditions: (shell.stop_conditions as Episode['stop_conditions']) ?? {
       max_rounds: 3,
       max_wall_clock_seconds: 3600,
@@ -286,6 +288,33 @@ export function materialize(events: readonly EpisodeEvent[]): Episode {
           attempts: Number(t?.attempts ?? 1),
           superseded: false,
         });
+        break;
+      }
+
+      case 'SEALED_ANSWER_SUBMITTED': {
+        // Only the commitment and the envelope. No plaintext exists here.
+        episode.sealed_answers.push({
+          seat_id: String(p.seat_id),
+          round_id: String(p.round_id),
+          commitment: String(p.commitment),
+          envelope: p.envelope as SealedEnvelope,
+          submitted_sequence: event.sequence,
+          revealed: false,
+          text: null,
+        });
+        break;
+      }
+      case 'SEALED_ANSWERS_REVEALED': {
+        const answers = (p.answers ?? []) as Array<{ seat_id: string; text: string }>;
+        for (const answer of answers) {
+          const record = episode.sealed_answers.find(
+            (a) => a.round_id === String(p.round_id) && a.seat_id === answer.seat_id,
+          );
+          if (record) {
+            record.revealed = true;
+            record.text = answer.text;
+          }
+        }
         break;
       }
 
@@ -970,8 +999,9 @@ export class ArenaEngine {
         if (!text) {
           throw new ArenaError('CONTRACT_VIOLATION', 'answer text is required', MODULE_ID);
         }
-        // The event records that an answer exists and commits to its content
-        // via hash, without putting the text in the readable stream.
+        // The plaintext never enters the ledger. `seal()` raises when no key is
+        // configured, so a sealed round cannot silently degrade to clear text.
+        const { envelope, commitment } = seal(text);
         this.emit(
           'SEALED_ANSWER_SUBMITTED',
           actor,
@@ -979,8 +1009,8 @@ export class ArenaEngine {
             seat_id: seat.snapshot.seat_id,
             round_id: round.round_id,
             sealed: true,
-            sealed_text: text,
-            commitment: hashText(text),
+            commitment,
+            envelope,
           },
           cid,
         );
@@ -999,7 +1029,22 @@ export class ArenaEngine {
             MODULE_ID,
           );
         }
-        this.emit('SEALED_ANSWERS_REVEALED', actor, { round_id: round.round_id }, cid);
+        // Decrypt here, at the moment the protocol permits it, and write the
+        // plaintext into the reveal event — so replay after a reveal needs no
+        // key, while replay before one still sees only commitments.
+        const answers = this.episode.sealed_answers
+          .filter((a) => a.round_id === round.round_id && !a.revealed)
+          .map((a) => ({
+            seat_id: a.seat_id,
+            commitment: a.commitment,
+            text: unseal(a.envelope as SealedEnvelope, a.commitment),
+          }));
+        this.emit(
+          'SEALED_ANSWERS_REVEALED',
+          actor,
+          { round_id: round.round_id, answers },
+          cid,
+        );
         return;
       }
 
@@ -1204,44 +1249,3 @@ function fingerprintOf(command: Command): string {
     .digest('hex');
 }
 
-/**
- * Commitment hash for a sealed answer.
- *
- * Lets a reviewer verify after reveal that the text was not swapped, without
- * exposing it during the sealed phase.
- */
-function hashText(text: string): string {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
-}
-
-/**
- * Redact sealed answer text for any reader positioned before the reveal.
- *
- * The text must be in the log (replay has to reproduce it), but it must not be
- * readable through the events API while the round is still sealed.
- */
-export function redactSealedAnswers(
-  events: readonly EpisodeEvent[],
-): EpisodeEvent[] {
-  const revealedRounds = new Set(
-    events
-      .filter((e) => e.type === 'SEALED_ANSWERS_REVEALED')
-      .map((e) => String((e.payload as Record<string, unknown>).round_id)),
-  );
-  return events.map((event) => {
-    if (event.type !== 'SEALED_ANSWER_SUBMITTED') return event;
-    const payload = event.payload as Record<string, unknown>;
-    if (revealedRounds.has(String(payload.round_id))) return event;
-    const { sealed_text: _omitted, ...rest } = payload;
-    return { ...event, payload: rest };
-  });
-}

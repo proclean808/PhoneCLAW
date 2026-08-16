@@ -160,6 +160,29 @@ export const CorrectionRecord = z.object({
 });
 export type CorrectionRecord = z.infer<typeof CorrectionRecord>;
 
+/**
+ * A sealed answer as it exists in derived state.
+ *
+ * Before reveal this carries a commitment and an opaque envelope and nothing
+ * else — there is no plaintext anywhere in the system to leak. `text` is
+ * populated only by SEALED_ANSWERS_REVEALED.
+ */
+export const SealedAnswerRecord = z.object({
+  seat_id: Id,
+  round_id: Id,
+  commitment: z.string(),
+  envelope: z.object({
+    alg: z.string(),
+    iv: z.string(),
+    ct: z.string(),
+    tag: z.string(),
+  }),
+  submitted_sequence: Sequence,
+  revealed: z.boolean(),
+  text: z.string().nullable(),
+});
+export type SealedAnswerRecord = z.infer<typeof SealedAnswerRecord>;
+
 export const Episode = z.object({
   episode_id: Id,
   title: z.string().min(1).max(200),
@@ -182,6 +205,7 @@ export const Episode = z.object({
   floor: FloorLease.nullable().default(null),
   turns: z.array(PublishedTurn).default([]),
   corrections: z.array(CorrectionRecord).default([]),
+  sealed_answers: z.array(SealedAnswerRecord).default([]),
   stop_conditions: StopConditions,
   /** Kill switches, per M02 build list. Engaged switches fail closed. */
   kill_switches: z

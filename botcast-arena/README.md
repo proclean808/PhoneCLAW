@@ -66,8 +66,10 @@ Run the acceptance evidence yourself:
 ```bash
 npm install
 npm run typecheck
-BOTCAST_DEV_STORE=file npm test   # 46 tests, each named for the gate it proves
-TEST_DATABASE_URL=postgresql://... npm run test:pg   # durability, real Postgres
+export TEST_DATABASE_URL=postgresql://...      # a real Postgres
+export BOTCAST_SEAL_KEY=$(openssl rand -hex 32)
+BOTCAST_DEV_STORE=file npm test   # 69 tests, each named for the gate it proves
+npm run attest                    # re-derive evidence/attestation.json
 npm run build
 ```
 
@@ -115,6 +117,10 @@ Set any of these in Vercel project settings to move seats out of `BLOCKED`:
 | `OPENROUTER_API_KEY` | OpenRouter |
 | `OLLAMA_BASE_URL` | local models |
 
+`BOTCAST_SEAL_KEY` (32 bytes, hex or base64) is required to accept sealed
+answers. Without it a sealed submission is **refused** rather than stored in
+the clear — see [Sealed answers](#sealed-answers).
+
 `GET /api/health` reports `DEGRADED_NO_PROVIDERS` until at least one is set.
 That is intentional: a system that cannot generate a turn must not describe
 itself as healthy.
@@ -133,6 +139,25 @@ table ships with the app: a guessed rate would be fabricated telemetry.
 
 ---
 
+## Sealed answers
+
+A sealed answer's plaintext never enters the ledger. `SUBMIT_SEALED_ANSWER`
+stores an AES-256-GCM envelope and a SHA-256 commitment; the engine decrypts at
+reveal and writes the text into `SEALED_ANSWERS_REVEALED`.
+
+That means replay after a reveal reproduces the answers from the log alone with
+no key, while a point-in-time replay of history *before* the reveal shows only
+commitments — which is what history actually held.
+
+This replaced a redaction-based design. Redaction made the guarantee a property
+of every reader forever, and one reader that forgot (an idempotency fingerprint)
+broke it. It also left plaintext in database rows. `tests/sealed-leak.test.ts`
+plants a run-unique sentinel and asserts zero occurrences across API responses,
+event streams, raw logs, replay output, idempotency records, on-disk store,
+console output, exception text and stack traces, and every Postgres row.
+
+---
+
 ## API
 
 | Route | Purpose |
@@ -144,7 +169,7 @@ table ships with the app: a guessed rate would be fabricated telemetry.
 | `GET /api/episodes/:id` | authoritative episode state |
 | `POST /api/episodes/:id/commands` | the only mutation surface |
 | `POST /api/episodes/:id/turns` | generate a turn through the seat's pinned binding |
-| `GET /api/episodes/:id/events?since=N` | incremental ledger read (sealed answers redacted until reveal) |
+| `GET /api/episodes/:id/events?since=N` | incremental ledger read (sealed answers are never in the log as plaintext) |
 | `GET /api/episodes/:id/replay` | replay timeline + export |
 
 Every failure returns the fail-closed error contract — `code`, `message`, the

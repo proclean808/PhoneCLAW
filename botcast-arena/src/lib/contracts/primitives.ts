@@ -54,6 +54,10 @@ export const ErrorCode = z.enum([
   /** Actor is not an authorized moderator for this episode. */
   'NOT_AUTHORIZED',
   'CORRECTION_NOT_PENDING',
+  /** No sealing key configured; refuse rather than store an answer in clear. */
+  'SEAL_UNAVAILABLE',
+  /** A revealed answer does not match the commitment recorded when sealed. */
+  'SEAL_COMMITMENT_MISMATCH',
   'FLOOR_NOT_HELD',
   'FLOOR_ALREADY_HELD',
   'FLOOR_LEASE_EXPIRED',
@@ -124,7 +128,10 @@ export class ArenaError extends Error {
       case 'MODEL_BINDING_UNAVAILABLE':
       case 'PROVIDER_UNCONFIGURED':
       case 'MODULE_NOT_IMPLEMENTED':
+      case 'SEAL_UNAVAILABLE':
         return 503;
+      case 'SEAL_COMMITMENT_MISMATCH':
+        return 409;
       default:
         return 500;
     }

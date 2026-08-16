@@ -24,6 +24,13 @@ export function nextId(prefix = 'cmd'): string {
 }
 
 const tempDirs: string[] = [];
+let activeDir: string | null = null;
+
+/** Directory backing the current test store, for on-disk leak sweeps. */
+export function currentStoreDir(): string {
+  if (!activeDir) throw new Error('no temp store active');
+  return activeDir;
+}
 
 /**
  * Point the store at a fresh temp directory.
@@ -34,12 +41,14 @@ const tempDirs: string[] = [];
 export function useTempStore(): void {
   const dir = mkdtempSync(join(tmpdir(), 'botcast-test-'));
   tempDirs.push(dir);
+  activeDir = dir;
   setStoreForTesting(new FileEventStore(dir));
 }
 
 export function cleanupTempStores(): void {
   for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
   tempDirs.length = 0;
+  activeDir = null;
   setStoreForTesting(undefined);
 }
 

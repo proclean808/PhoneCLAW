@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { redactSealedAnswers } from '@/lib/arena/engine';
+
 import { readEvents } from '@/lib/arena/service';
 import { respondToError } from '../../../_respond';
 
@@ -20,7 +20,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const { events, head } = await readEvents(id, Number.isFinite(since) ? since : 0);
     return NextResponse.json({
       ok: true,
-      events: redactSealedAnswers(events),
+      events,
       head_sequence: head,
     });
   } catch (error) {
