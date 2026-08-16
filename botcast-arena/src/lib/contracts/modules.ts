@@ -379,12 +379,48 @@ export const MODULE_MATRIX: ModuleRecord[] = [
   {
     module_id: 'M10_PLATFORMULA_TOOL_SKILL_LAYER',
     name: 'Platformula.ONE Tool, AgentSkill, MCP and A2A Layer',
-    version: '0.0.0',
-    status: 'NOT_STARTED',
-    artifact_refs: [],
-    acceptance_results: [],
-    known_limitations: [],
-    open_objections: [],
+    version: '0.1.0',
+    status: 'IN_PROGRESS',
+    artifact_refs: ['src/lib/contracts/tools.ts', 'src/lib/arena/engine.ts'],
+    acceptance_results: [
+      {
+        gate: 'Tool calls are permission-scoped and auditable',
+        status: 'PASS',
+        evidence:
+          'tests/tools.test.ts: an ungranted tool is refused and the refusal is persisted as a DENIED invocation with a hashed argument set; a granted call records request and result hashes attributable to an actor',
+        evidence_refs: ['tests/tools.test.ts'],
+      },
+      {
+        gate: 'Remote A2A agent begins as observer until explicitly elevated',
+        status: 'PASS',
+        evidence:
+          'tests/tools.test.ts: intake always yields OBSERVER (hostile role/seat fields in the payload are ignored); an observer invoking a tool gets OBSERVER_NOT_ELEVATED; only an authorized moderator can elevate, elevation must name a seat, and demotion revokes access',
+        evidence_refs: ['tests/tools.test.ts'],
+      },
+      {
+        gate: 'Unrestricted filesystem/shell/payment/broker tools are never exposed to generic seats by default',
+        status: 'PASS',
+        evidence:
+          'tests/tools.test.ts: all four dangerous classes refused when the scope grant did not come from an authorized moderator; dangerous tools cannot opt out of confirmation; seats are created with no tool grants at all',
+        evidence_refs: ['tests/tools.test.ts'],
+      },
+      {
+        gate: 'One external MCP tool and one remote agent can participate without changing Arena core',
+        status: 'BLOCKED',
+        evidence:
+          'No MCP server and no remote agent exist in this environment. A fixture standing in for either would be mock completion, so this is unverified.',
+        evidence_refs: [],
+      },
+    ],
+    known_limitations: [
+      'No MCP client, no A2A transport, no connector health. `mcp_server_ref` and AgentCard are BotCast records describing an external thing, not a connection to one — nothing is dialled at intake.',
+      'Task submission/status/artifacts/cancellation/handoff from the M10 build list is not implemented; only the invocation lifecycle is.',
+      'AgentSkill package contract and sandbox rules are not implemented.',
+      'Tool results are recorded by the caller. The Arena hashes and audits them but does not execute tools itself.',
+    ],
+    open_objections: [
+      'M10 cannot reach PASS until a real external MCP tool and a real remote agent participate.',
+    ],
   },
   {
     module_id: 'M11_PERSISTENCE_AND_PROJECT_MEMORY',

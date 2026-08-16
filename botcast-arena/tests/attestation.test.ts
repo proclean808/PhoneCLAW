@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   ATTESTATION_PATH,
@@ -131,6 +131,27 @@ test('attestation: the tree hash has no fixpoint on the attestation file', () =>
   assert.ok(files.some((f) => f.startsWith('src/')), 'src is attested');
   assert.ok(files.some((f) => f.startsWith('tests/')), 'tests are attested');
   assert.ok(files.some((f) => f.startsWith('contracts/')), 'contracts are attested');
+});
+
+test('attestation: the attested run covered every test file on disk', () => {
+  // Guards the drift that shipped once already: a hand-maintained suite list in
+  // the attest script ran 67 of 88 tests, so evidence could point at a suite
+  // the attested run never executed.
+  const attestation = loadAttestation();
+  const onDisk = readdirSync('tests')
+    .filter((f) => f.endsWith('.test.ts'))
+    .sort()
+    .map((f) => `tests/${f}`);
+
+  const command = attestation.suites.map((s) => s.command).join(' ');
+  const uncovered = onDisk.filter(
+    (f) => f !== 'tests/attestation.test.ts' && !command.includes(f),
+  );
+  assert.deepEqual(
+    uncovered,
+    [],
+    `the attested run did not include:\n${uncovered.join('\n')}`,
+  );
 });
 
 test('attestation: the tree hash is sensitive to content, path and set changes', () => {

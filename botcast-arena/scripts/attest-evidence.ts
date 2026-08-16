@@ -16,7 +16,7 @@
  * Usage:  npm run attest
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { MODULE_MATRIX } from '../src/lib/contracts/modules';
 import { computeTreeHash, sha256File, type TreeHash } from './tree-hash';
@@ -93,15 +93,22 @@ function main(): void {
     process.exit(1);
   }
 
-  // Phase 1 deliberately excludes tests/attestation.test.ts: it validates the
-  // attestation this run is about to produce, so it cannot pass beforehand.
-  const suiteFiles = [
-    'tests/acceptance.test.ts',
-    'tests/replay.test.ts',
-    'tests/integrity.test.ts',
-    'tests/sealed-leak.test.ts',
-    'tests/postgres.test.ts',
-  ];
+  // Derived from disk, not hand-listed. A hand-listed set silently drifts:
+  // adding tests/tools.test.ts to `npm test` but not here would have attested
+  // evidence pointing at a suite this run never executed.
+  //
+  // Phase 1 excludes tests/attestation.test.ts alone, because it validates the
+  // attestation this run is about to produce and so cannot pass beforehand.
+  const suiteFiles = readdirSync('tests')
+    .filter((f) => f.endsWith('.test.ts') && f !== 'attestation.test.ts')
+    .sort()
+    .map((f) => `tests/${f}`);
+
+  if (suiteFiles.length === 0) {
+    console.error('refusing to attest: no test files found');
+    process.exit(1);
+  }
+  console.log(`suites: ${suiteFiles.join(' ')}`);
 
   console.log('phase 1: running suites…');
   const suite = runSuite('npx', ['tsx', '--test', ...suiteFiles], {

@@ -58,6 +58,12 @@ export const ErrorCode = z.enum([
   'SEAL_UNAVAILABLE',
   /** A revealed answer does not match the commitment recorded when sealed. */
   'SEAL_COMMITMENT_MISMATCH',
+  /** Tool needs explicit moderator confirmation before it may run. */
+  'TOOL_CONFIRMATION_REQUIRED',
+  /** A2A agent is still an observer and has not been elevated. */
+  'OBSERVER_NOT_ELEVATED',
+  /** A filesystem/shell/payment/broker tool was refused to a generic seat. */
+  'DANGEROUS_CAPABILITY_REFUSED',
   'FLOOR_NOT_HELD',
   'FLOOR_ALREADY_HELD',
   'FLOOR_LEASE_EXPIRED',
@@ -122,7 +128,11 @@ export class ArenaError extends Error {
         return 409;
       case 'CAPABILITY_NOT_GRANTED':
       case 'KILL_SWITCH_ENGAGED':
+      case 'OBSERVER_NOT_ELEVATED':
+      case 'DANGEROUS_CAPABILITY_REFUSED':
         return 403;
+      case 'TOOL_CONFIRMATION_REQUIRED':
+        return 428;
       case 'BUDGET_EXCEEDED':
         return 429;
       case 'MODEL_BINDING_UNAVAILABLE':

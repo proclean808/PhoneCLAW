@@ -10,4 +10,5 @@ export * from './persona';
 export * from './episode';
 export * from './events';
 export * from './evidence';
+export * from './tools';
 export * from './modules';

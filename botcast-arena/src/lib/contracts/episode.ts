@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Actor, Id, Iso8601, Sequence } from './primitives';
 import { DerivedSeat } from './persona';
+import { A2AAgentRecord, ToolDescriptor, ToolInvocation } from './tools';
 
 /**
  * M02_ARENA_CONTROL_PLANE contracts — the authoritative episode.
@@ -206,6 +207,10 @@ export const Episode = z.object({
   turns: z.array(PublishedTurn).default([]),
   corrections: z.array(CorrectionRecord).default([]),
   sealed_answers: z.array(SealedAnswerRecord).default([]),
+  /** M10: tools registered for this episode, and every invocation attempted. */
+  tools: z.array(ToolDescriptor).default([]),
+  tool_invocations: z.array(ToolInvocation).default([]),
+  a2a_agents: z.array(A2AAgentRecord).default([]),
   stop_conditions: StopConditions,
   /** Kill switches, per M02 build list. Engaged switches fail closed. */
   kill_switches: z

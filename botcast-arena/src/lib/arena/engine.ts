@@ -18,9 +18,18 @@ import {
   type Round,
   type RoundPhase,
   type SeatSnapshot,
+  type A2AAgentRecord,
+  type AgentCard,
+  type ToolDescriptor,
+  type ToolInvocation,
+  isDangerousClass,
 } from '@/lib/contracts';
 
 const MODULE_ID = 'M02_ARENA_CONTROL_PLANE';
+const M10 = 'M10_PLATFORMULA_TOOL_SKILL_LAYER';
+
+type ErrorCodeName = ConstructorParameters<typeof ArenaError>[0];
+
 
 /** Default speaking lease length. Short enough that a stuck seat self-clears. */
 export const DEFAULT_LEASE_SECONDS = 45;
@@ -77,6 +86,9 @@ export function materialize(events: readonly EpisodeEvent[]): Episode {
     turns: [],
     corrections: [],
     sealed_answers: [],
+    tools: [],
+    tool_invocations: [],
+    a2a_agents: [],
     stop_conditions: (shell.stop_conditions as Episode['stop_conditions']) ?? {
       max_rounds: 3,
       max_wall_clock_seconds: 3600,
@@ -318,6 +330,112 @@ export function materialize(events: readonly EpisodeEvent[]): Episode {
         break;
       }
 
+      case 'TOOL_REGISTERED': {
+        episode.tools.push(p.tool as ToolDescriptor);
+        break;
+      }
+      case 'TOOL_INVOCATION_REQUESTED': {
+        episode.tool_invocations.push({
+          invocation_id: String(p.invocation_id),
+          tool_id: String(p.tool_id),
+          seat_id: String(p.seat_id),
+          requested_by: event.actor,
+          requested_at: event.occurred_at,
+          requested_sequence: event.sequence,
+          args_hash: String(p.args_hash),
+          status: p.awaiting_confirmation ? 'AWAITING_CONFIRMATION' : 'APPROVED',
+          denied_reason: null,
+          confirmed_by: null,
+          confirmed_at: null,
+          result_hash: null,
+          result_summary: null,
+          recorded_at: null,
+        });
+        break;
+      }
+      case 'TOOL_INVOCATION_DENIED': {
+        // A denial is a first-class record, not an absence. Auditors need to
+        // see what was attempted and refused, not infer it from a gap.
+        episode.tool_invocations.push({
+          invocation_id: String(p.invocation_id),
+          tool_id: String(p.tool_id),
+          seat_id: String(p.seat_id),
+          requested_by: event.actor,
+          requested_at: event.occurred_at,
+          requested_sequence: event.sequence,
+          args_hash: String(p.args_hash ?? ''),
+          status: 'DENIED',
+          denied_reason: String(p.reason),
+          confirmed_by: null,
+          confirmed_at: null,
+          result_hash: null,
+          result_summary: null,
+          recorded_at: null,
+        });
+        break;
+      }
+      case 'TOOL_INVOCATION_CONFIRMED': {
+        const inv = episode.tool_invocations.find(
+          (i) => i.invocation_id === String(p.invocation_id),
+        );
+        if (inv) {
+          inv.status = 'APPROVED';
+          inv.confirmed_by = event.actor;
+          inv.confirmed_at = event.occurred_at;
+        }
+        break;
+      }
+      case 'TOOL_RESULT_RECORDED': {
+        const inv = episode.tool_invocations.find(
+          (i) => i.invocation_id === String(p.invocation_id),
+        );
+        if (inv) {
+          inv.status = 'RECORDED';
+          inv.result_hash = String(p.result_hash);
+          inv.result_summary = p.result_summary ? String(p.result_summary) : null;
+          inv.recorded_at = event.occurred_at;
+        }
+        break;
+      }
+      case 'A2A_AGENT_INTAKE': {
+        // Intake can only ever produce an observer.
+        episode.a2a_agents.push({
+          card: p.card as AgentCard,
+          role: 'OBSERVER',
+          intake_at: event.occurred_at,
+          intake_sequence: event.sequence,
+          elevated_by: null,
+          elevated_at: null,
+          seat_id: null,
+          demoted_reason: null,
+        });
+        break;
+      }
+      case 'A2A_AGENT_ELEVATED': {
+        const agent = episode.a2a_agents.find(
+          (a) => a.card.agent_id === String(p.agent_id),
+        );
+        if (agent) {
+          agent.role = 'PARTICIPANT';
+          agent.elevated_by = event.actor;
+          agent.elevated_at = event.occurred_at;
+          agent.seat_id = p.seat_id ? String(p.seat_id) : null;
+          agent.demoted_reason = null;
+        }
+        break;
+      }
+      case 'A2A_AGENT_DEMOTED': {
+        const agent = episode.a2a_agents.find(
+          (a) => a.card.agent_id === String(p.agent_id),
+        );
+        if (agent) {
+          agent.role = 'OBSERVER';
+          agent.seat_id = null;
+          agent.demoted_reason = String(p.reason ?? '');
+        }
+        break;
+      }
+
       case 'CORRECTION_PROPOSED': {
         // Deliberately changes no derived authoritative state.
         episode.corrections.push({
@@ -410,14 +528,41 @@ export function materialize(events: readonly EpisodeEvent[]): Episode {
 export class ArenaEngine {
   private episode: Episode;
   private pending: PendingEvent[] = [];
+  /**
+   * Events that must survive a refusal.
+   *
+   * `execute` discards `pending` when a command is refused, so no half-applied
+   * transition can reach the log. But a *denial record* is not a partial
+   * transition — it is the audit trail the M10 gate requires ("permission-
+   * scoped and auditable"), and dropping it would make refused tool calls
+   * invisible. These are kept and appended alongside FAILURE_SURFACED.
+   */
+  private auditPending: PendingEvent[] = [];
   private readonly commandIndex = new Map<string, EpisodeEvent[]>();
   private readonly commandFingerprints = new Map<string, string>();
+  /**
+   * Provenance of every tool-scope grant: which actor granted what, to which
+   * seat. Needed because a grant's *existence* is not the same as a grant's
+   * *authority* — see dangerousGrantIsAuthorized.
+   */
+  private readonly scopeGrants: Array<{ seatId: string; actorId: string; allowed: string[] }> = [];
   readonly headSequence: number;
 
   private constructor(events: readonly EpisodeEvent[]) {
     this.episode = materialize(events);
     this.headSequence = events.length;
     for (const event of events) {
+      if (event.type === 'SEAT_SCOPE_CHANGED') {
+        const payload = event.payload as Record<string, unknown>;
+        const toolScope = payload.tool_scope as { allowed?: string[] } | null | undefined;
+        if (toolScope?.allowed) {
+          this.scopeGrants.push({
+            seatId: String(payload.seat_id),
+            actorId: event.actor.actor_id,
+            allowed: toolScope.allowed,
+          });
+        }
+      }
       if (!event.command_id) continue;
       const list = this.commandIndex.get(event.command_id) ?? [];
       list.push(event);
@@ -557,6 +702,7 @@ export class ArenaEngine {
    */
   execute(command: Command): ExecuteResult {
     this.pending = [];
+    this.auditPending = [];
     const fingerprint = fingerprintOf(command);
     try {
       if (this.conflictsWith(command)) {
@@ -585,8 +731,8 @@ export class ArenaEngine {
               error instanceof Error ? error.message : 'unexpected failure',
               MODULE_ID,
             );
-      // Discard partial work; record only that the command was refused.
-      this.pending = [];
+      // Discard partial work, but keep deliberate audit records.
+      this.pending = [...this.auditPending];
       this.emit('FAILURE_SURFACED', command.actor, {
         attempted: command.type,
         command_id: command.command_id,
@@ -1145,6 +1291,235 @@ export class ArenaEngine {
         );
         return;
 
+      case 'REGISTER_TOOL': {
+        // Only an authorized moderator may put a tool into the registry, and a
+        // dangerous class always carries mandatory confirmation regardless of
+        // what the caller asked for.
+        this.assertAuthorizedModerator(actor);
+        const toolId = String(payload.tool_id ?? '').trim();
+        const capabilityClass = String(payload.capability_class ?? '').trim();
+        if (!toolId || !capabilityClass) {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            'tool_id and capability_class are required',
+            M10,
+          );
+        }
+        if (this.episode.tools.some((t) => t.tool_id === toolId)) {
+          throw new ArenaError('CONTRACT_VIOLATION', `tool ${toolId} already registered`, M10);
+        }
+        const dangerous = isDangerousClass(capabilityClass);
+        const tool: ToolDescriptor = {
+          tool_id: toolId,
+          title: String(payload.title ?? toolId),
+          description: String(payload.description ?? ''),
+          capability_class: capabilityClass as ToolDescriptor['capability_class'],
+          side_effect: (payload.side_effect ?? 'READ_ONLY') as ToolDescriptor['side_effect'],
+          // Forced, not requested: a dangerous tool cannot opt out.
+          requires_confirmation: dangerous ? true : Boolean(payload.requires_confirmation),
+          mcp_server_ref: payload.mcp_server_ref ? String(payload.mcp_server_ref) : null,
+          registered_at: this.now(),
+          registered_by: actor,
+        };
+        this.emit('TOOL_REGISTERED', actor, { tool_id: toolId, tool }, cid);
+        return;
+      }
+
+      case 'REQUEST_TOOL_INVOCATION': {
+        this.assertLive();
+        const seat = this.requireSeat(payload.seat_id);
+        const toolId = String(payload.tool_id ?? '');
+        const invocationId = String(
+          payload.invocation_id ?? `${this.episode.episode_id}-inv-${this.headSequence + 1}`,
+        );
+        const argsHash = hashJson(payload.args ?? {});
+
+        // Every refusal below is recorded as a DENIED invocation, so the audit
+        // trail shows what was attempted, not merely what succeeded.
+        const deny = (code: ErrorCodeName, reason: string): never => {
+          this.auditPending.push({
+            type: 'TOOL_INVOCATION_DENIED',
+            actor,
+            payload: {
+              invocation_id: invocationId,
+              tool_id: toolId,
+              seat_id: seat.snapshot.seat_id,
+              args_hash: argsHash,
+              reason,
+            },
+            command_id: null,
+            supersedes: null,
+          });
+          throw new ArenaError(code, reason, M10, { tool_id: toolId, invocation_id: invocationId });
+        };
+
+        const tool = this.episode.tools.find((t) => t.tool_id === toolId);
+        if (!tool) deny('NOT_FOUND', `tool ${toolId} is not registered for this episode`);
+
+        // An A2A agent bound to this seat must have been elevated first.
+        const agent = this.episode.a2a_agents.find((a) => a.seat_id === seat.snapshot.seat_id);
+        const observerAgent = this.episode.a2a_agents.find(
+          (a) => a.card.agent_id === String(payload.agent_id ?? '') && a.role === 'OBSERVER',
+        );
+        if (observerAgent || (agent && agent.role !== 'PARTICIPANT')) {
+          deny(
+            'OBSERVER_NOT_ELEVATED',
+            'a remote agent is an observer until explicitly elevated and may not invoke tools',
+          );
+        }
+
+        if (this.episode.kill_switches.tools.includes(toolId)) {
+          deny('KILL_SWITCH_ENGAGED', `tool ${toolId} is killed for this episode`);
+        }
+
+        // Gate 1: permission-scoped. Absence of a grant is a refusal.
+        if (!seat.tool_scope.allowed.includes(toolId)) {
+          deny(
+            'CAPABILITY_NOT_GRANTED',
+            `seat ${seat.snapshot.seat_id} has no grant for tool ${toolId}`,
+          );
+        }
+
+        // Gate 3: dangerous classes are never available to a generic seat.
+        // A scope grant alone is insufficient — the grant must have been made
+        // by an authorized moderator, recorded in the ledger.
+        if (tool && isDangerousClass(tool.capability_class)) {
+          if (!this.dangerousGrantIsAuthorized(seat.snapshot.seat_id, toolId)) {
+            deny(
+              'DANGEROUS_CAPABILITY_REFUSED',
+              `tool ${toolId} is class ${tool.capability_class}; it requires a scope grant issued by an authorized moderator`,
+            );
+          }
+        }
+
+        const needsConfirmation = Boolean(
+          tool?.requires_confirmation || seat.tool_scope.confirm_required.includes(toolId),
+        );
+
+        this.emit(
+          'TOOL_INVOCATION_REQUESTED',
+          actor,
+          {
+            invocation_id: invocationId,
+            tool_id: toolId,
+            seat_id: seat.snapshot.seat_id,
+            args_hash: argsHash,
+            awaiting_confirmation: needsConfirmation,
+          },
+          cid,
+        );
+        return;
+      }
+
+      case 'CONFIRM_TOOL_INVOCATION': {
+        this.assertAuthorizedModerator(actor);
+        const invocation = this.requireInvocation(payload.invocation_id);
+        if (invocation.status !== 'AWAITING_CONFIRMATION') {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            `invocation ${invocation.invocation_id} is ${invocation.status}, not awaiting confirmation`,
+            M10,
+          );
+        }
+        this.emit(
+          'TOOL_INVOCATION_CONFIRMED',
+          actor,
+          { invocation_id: invocation.invocation_id, tool_id: invocation.tool_id },
+          cid,
+        );
+        return;
+      }
+
+      case 'RECORD_TOOL_RESULT': {
+        const invocation = this.requireInvocation(payload.invocation_id);
+        if (invocation.status === 'AWAITING_CONFIRMATION') {
+          throw new ArenaError(
+            'TOOL_CONFIRMATION_REQUIRED',
+            `invocation ${invocation.invocation_id} needs moderator confirmation before it may run`,
+            M10,
+          );
+        }
+        if (invocation.status !== 'APPROVED') {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            `invocation ${invocation.invocation_id} is ${invocation.status} and cannot record a result`,
+            M10,
+          );
+        }
+        this.emit(
+          'TOOL_RESULT_RECORDED',
+          actor,
+          {
+            invocation_id: invocation.invocation_id,
+            tool_id: invocation.tool_id,
+            result_hash: hashJson(payload.result ?? {}),
+            result_summary: payload.result_summary ? String(payload.result_summary) : null,
+          },
+          cid,
+        );
+        return;
+      }
+
+      case 'INTAKE_A2A_AGENT': {
+        // Gate 2: intake yields an observer, full stop. There is no payload
+        // field that can make this produce a participant.
+        const card = payload.card as AgentCard | undefined;
+        if (!card || typeof card.agent_id !== 'string' || !card.agent_id) {
+          throw new ArenaError('CONTRACT_VIOLATION', 'a2a agent card is required', M10);
+        }
+        if (this.episode.a2a_agents.some((a) => a.card.agent_id === card.agent_id)) {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            `agent ${card.agent_id} already taken in`,
+            M10,
+          );
+        }
+        this.emit('A2A_AGENT_INTAKE', actor, { agent_id: card.agent_id, card }, cid);
+        return;
+      }
+
+      case 'ELEVATE_A2A_AGENT': {
+        this.assertAuthorizedModerator(actor);
+        const agentId = String(payload.agent_id ?? '');
+        const agent = this.episode.a2a_agents.find((a) => a.card.agent_id === agentId);
+        if (!agent) {
+          throw new ArenaError('NOT_FOUND', `unknown agent ${agentId}`, M10);
+        }
+        if (agent.role === 'PARTICIPANT') {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            `agent ${agentId} is already a participant`,
+            M10,
+          );
+        }
+        // Elevation must name the seat the agent will occupy, so its actions
+        // are attributable to a seat like every other participant's.
+        const seat = this.requireSeat(payload.seat_id);
+        this.emit(
+          'A2A_AGENT_ELEVATED',
+          actor,
+          { agent_id: agentId, seat_id: seat.snapshot.seat_id, reason: String(payload.reason ?? '') },
+          cid,
+        );
+        return;
+      }
+
+      case 'DEMOTE_A2A_AGENT': {
+        this.assertAuthorizedModerator(actor);
+        const agentId = String(payload.agent_id ?? '');
+        const agent = this.episode.a2a_agents.find((a) => a.card.agent_id === agentId);
+        if (!agent) {
+          throw new ArenaError('NOT_FOUND', `unknown agent ${agentId}`, M10);
+        }
+        this.emit(
+          'A2A_AGENT_DEMOTED',
+          actor,
+          { agent_id: agentId, reason: String(payload.reason ?? '') },
+          cid,
+        );
+        return;
+      }
+
       case 'PROPOSE_CORRECTION': {
         // A proposal is a request, not a change. Anyone may raise one; it moves
         // no derived state until an authorized moderator approves it.
@@ -1218,6 +1593,34 @@ export class ArenaEngine {
     }
   }
 
+  private requireInvocation(invocationId: unknown): ToolInvocation {
+    const id = String(invocationId ?? '');
+    const invocation = this.episode.tool_invocations.find((i) => i.invocation_id === id);
+    if (!invocation) {
+      throw new ArenaError('NOT_FOUND', `unknown tool invocation ${id}`, M10);
+    }
+    return invocation;
+  }
+
+  /**
+   * Whether a dangerous-class grant for this seat came from an authorized
+   * moderator.
+   *
+   * Gate 3's "by default" is the load-bearing phrase: a seat can hold a tool in
+   * its scope without that scope having been granted by anyone entitled to
+   * grant it — a seat snapshot is written at assignment time by the system. So
+   * for dangerous classes we require an explicit SEAT_SCOPE_CHANGED event whose
+   * actor was an authorized moderator at the time.
+   */
+  private dangerousGrantIsAuthorized(seatId: string, toolId: string): boolean {
+    return this.scopeGrants.some(
+      (grant) =>
+        grant.seatId === seatId &&
+        grant.allowed.includes(toolId) &&
+        this.episode.authorized_moderators.includes(grant.actorId),
+    );
+  }
+
   private findPendingCorrection(correctionId: unknown): CorrectionRecord {
     const id = String(correctionId ?? '');
     const record = this.episode.corrections.find((c) => c.correction_id === id);
@@ -1233,6 +1636,27 @@ export class ArenaEngine {
     }
     return record;
   }
+}
+
+/**
+ * Stable hash of a JSON value, for tool argument and result provenance.
+ *
+ * Keys are sorted so the hash depends on content rather than serialisation
+ * order. Storing the hash rather than the payload keeps the ledger auditable
+ * without turning it into a copy of every tool argument — which could itself
+ * carry secrets.
+ */
+export function hashJson(value: unknown): string {
+  const stable = (v: unknown): string => {
+    if (v === null || typeof v !== 'object') return JSON.stringify(v) ?? 'null';
+    if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+    const rec = v as Record<string, unknown>;
+    return `{${Object.keys(rec)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stable(rec[k])}`)
+      .join(',')}}`;
+  };
+  return createHash('sha256').update(stable(value)).digest('hex');
 }
 
 /**
