@@ -1,0 +1,125 @@
+import { z } from 'zod';
+
+/**
+ * M01_CANONICAL_CONTRACTS — shared primitives.
+ *
+ * Contract rule from the build handoff: no provider-specific field may be
+ * required by a canonical object. Provider detail lives in `provider_binding`
+ * and telemetry records, never in Persona or Episode identity.
+ */
+
+export const Iso8601 = z.string().datetime({ offset: true });
+
+export const Id = z.string().min(1).max(128);
+
+export const SemVer = z
+  .string()
+  .regex(/^\d+\.\d+\.\d+$/, 'expected MAJOR.MINOR.PATCH');
+
+/** Monotonic per-episode ledger position. Gapless, starts at 1. */
+export const Sequence = z.number().int().positive();
+
+export const ActorKind = z.enum([
+  'HUMAN',
+  'MODEL',
+  'PHONE_CALLER',
+  'REMOTE_AGENT',
+  'MODERATOR',
+  'SYSTEM',
+]);
+export type ActorKind = z.infer<typeof ActorKind>;
+
+export const Actor = z.object({
+  actor_id: Id,
+  kind: ActorKind,
+  display_name: z.string().min(1).max(120),
+});
+export type Actor = z.infer<typeof Actor>;
+
+/**
+ * Error taxonomy (M01 "Error/fail-closed contract").
+ *
+ * Every one of these is an explicit, surfaced failure. The architecture
+ * principles forbid inferred success, so there is deliberately no
+ * `DEGRADED_BUT_CONTINUING` member.
+ */
+export const ErrorCode = z.enum([
+  'CONTRACT_VIOLATION',
+  'IDEMPOTENCY_CONFLICT',
+  'ILLEGAL_STATE_TRANSITION',
+  'FLOOR_NOT_HELD',
+  'FLOOR_ALREADY_HELD',
+  'FLOOR_LEASE_EXPIRED',
+  'SEAT_NOT_SEATED',
+  'MODEL_BINDING_UNAVAILABLE',
+  'PROVIDER_UNCONFIGURED',
+  'SEALED_ROUND_VIOLATION',
+  'BUDGET_EXCEEDED',
+  'KILL_SWITCH_ENGAGED',
+  'CAPABILITY_NOT_GRANTED',
+  'NOT_FOUND',
+  'MODULE_NOT_IMPLEMENTED',
+]);
+export type ErrorCode = z.infer<typeof ErrorCode>;
+
+export const FailClosedError = z.object({
+  code: ErrorCode,
+  message: z.string(),
+  /** Which module refused. Keeps blame attributable across substrates. */
+  module_id: z.string(),
+  /** True when the correct behavior was to stop rather than substitute. */
+  fail_closed: z.boolean(),
+  details: z.record(z.unknown()).optional(),
+});
+export type FailClosedError = z.infer<typeof FailClosedError>;
+
+export class ArenaError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    message: string,
+    readonly moduleId: string,
+    readonly details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = 'ArenaError';
+  }
+
+  toContract(): FailClosedError {
+    return {
+      code: this.code,
+      message: this.message,
+      module_id: this.moduleId,
+      fail_closed: true,
+      details: this.details,
+    };
+  }
+
+  /** HTTP status chosen so callers never mistake a refusal for a success. */
+  get httpStatus(): number {
+    switch (this.code) {
+      case 'NOT_FOUND':
+        return 404;
+      case 'CONTRACT_VIOLATION':
+        return 422;
+      case 'IDEMPOTENCY_CONFLICT':
+      case 'ILLEGAL_STATE_TRANSITION':
+      case 'FLOOR_ALREADY_HELD':
+      case 'FLOOR_NOT_HELD':
+      case 'FLOOR_LEASE_EXPIRED':
+      case 'SEAT_NOT_SEATED':
+      case 'SEALED_ROUND_VIOLATION':
+        return 409;
+      case 'CAPABILITY_NOT_GRANTED':
+      case 'KILL_SWITCH_ENGAGED':
+        return 403;
+      case 'BUDGET_EXCEEDED':
+        return 429;
+      case 'MODEL_BINDING_UNAVAILABLE':
+      case 'PROVIDER_UNCONFIGURED':
+      case 'MODULE_NOT_IMPLEMENTED':
+        return 503;
+      default:
+        return 500;
+    }
+  }
+}
