@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/acceptance.test.ts tests/replay.test.ts tests/integrity.test.ts tests/attestation.test.ts tests/sealed-leak.test.ts tests/tools.test.ts tests/postgres.test.ts",
+    "test": "tsx --test tests/acceptance.test.ts tests/replay.test.ts tests/integrity.test.ts tests/attestation.test.ts tests/sealed-leak.test.ts tests/tools.test.ts tests/channels.test.ts tests/postgres.test.ts",
     "test:pg": "tsx --test tests/postgres.test.ts",
     "attest": "tsx scripts/attest-evidence.ts"
   },

@@ -23,10 +23,17 @@ import {
   type ToolDescriptor,
   type ToolInvocation,
   isDangerousClass,
+  type ChannelBinding,
+  type ChannelIdentity,
+  type ChannelSignal,
+  type DisclosureRecord,
+  type HandoffRecord,
 } from '@/lib/contracts';
 
 const MODULE_ID = 'M02_ARENA_CONTROL_PLANE';
 const M10 = 'M10_PLATFORMULA_TOOL_SKILL_LAYER';
+const M08 = 'M08_REALTIME_MEDIA_PHONE';
+const M09 = 'M09_EXTERNAL_CHANNEL_ADAPTERS';
 
 type ErrorCodeName = ConstructorParameters<typeof ArenaError>[0];
 
@@ -89,6 +96,10 @@ export function materialize(events: readonly EpisodeEvent[]): Episode {
     tools: [],
     tool_invocations: [],
     a2a_agents: [],
+    channel_bindings: [],
+    channel_signals: [],
+    disclosures: [],
+    handoffs: [],
     stop_conditions: (shell.stop_conditions as Episode['stop_conditions']) ?? {
       max_rounds: 3,
       max_wall_clock_seconds: 3600,
@@ -433,6 +444,93 @@ export function materialize(events: readonly EpisodeEvent[]): Episode {
           agent.seat_id = null;
           agent.demoted_reason = String(p.reason ?? '');
         }
+        break;
+      }
+
+      case 'CHANNEL_PARTICIPANT_INGRESSED': {
+        const identity = p.identity as ChannelIdentity;
+        episode.channel_bindings.push({
+          identity,
+          participant_id: String(p.participant_id),
+          first_seen_at: event.occurred_at,
+          first_seen_sequence: event.sequence,
+          ingress_count: 1,
+          connected: true,
+          last_disconnect_reason: null,
+        });
+        break;
+      }
+      case 'CHANNEL_PARTICIPANT_RECONNECTED': {
+        // A reconnect increments a counter on the existing binding. It never
+        // creates a second one — that is what stops an episode forking.
+        const binding = episode.channel_bindings.find(
+          (b) =>
+            b.identity.channel === p.channel &&
+            b.identity.external_id_hash === p.external_id_hash,
+        );
+        if (binding) {
+          binding.ingress_count += 1;
+          binding.connected = true;
+          binding.last_disconnect_reason = null;
+        }
+        break;
+      }
+      case 'CHANNEL_DISCONNECTED': {
+        const binding = episode.channel_bindings.find(
+          (b) =>
+            b.identity.channel === p.channel &&
+            b.identity.external_id_hash === p.external_id_hash,
+        );
+        if (binding) {
+          binding.connected = false;
+          binding.last_disconnect_reason = String(p.reason ?? '');
+        }
+        break;
+      }
+      case 'CHANNEL_SIGNAL_IMPORTED': {
+        episode.channel_signals.push({
+          signal_id: String(p.signal_id),
+          channel: p.channel as ChannelSignal['channel'],
+          participant_id: String(p.participant_id),
+          kind: p.kind as ChannelSignal['kind'],
+          value: String(p.value ?? ''),
+          weight_class: p.weight_class as ChannelSignal['weight_class'],
+          imported_at: event.occurred_at,
+          imported_sequence: event.sequence,
+        });
+        break;
+      }
+      case 'RECORDING_DISCLOSURE_RECORDED': {
+        episode.disclosures.push({
+          disclosure_id: String(p.disclosure_id),
+          participant_id: String(p.participant_id),
+          channel: p.channel as DisclosureRecord['channel'],
+          disclosure_text: String(p.disclosure_text),
+          recording: Boolean(p.recording),
+          consent: p.consent as DisclosureRecord['consent'],
+          recorded_at: event.occurred_at,
+          recorded_sequence: event.sequence,
+        });
+        break;
+      }
+      case 'PARTICIPANT_HANDOFF_STARTED': {
+        episode.handoffs.push({
+          handoff_id: String(p.handoff_id),
+          from_participant_id: String(p.from_participant_id),
+          to_participant_id: String(p.to_participant_id),
+          reason: String(p.reason ?? ''),
+          context_from_sequence: Number(p.context_from_sequence),
+          handed_off_at: event.occurred_at,
+          handed_off_by: event.actor,
+          accepted: false,
+        });
+        break;
+      }
+      case 'PARTICIPANT_HANDOFF_ACCEPTED': {
+        const handoff = episode.handoffs.find(
+          (h) => h.handoff_id === String(p.handoff_id),
+        );
+        if (handoff) handoff.accepted = true;
         break;
       }
 
@@ -1291,6 +1389,204 @@ export class ArenaEngine {
         );
         return;
 
+      case 'INGRESS_CHANNEL_PARTICIPANT': {
+        // M09 gate 1. An adapter asserts an identity; the Arena decides whether
+        // that is a new Participant or one it already knows. The adapter never
+        // gets to mint a second participant for the same identity.
+        const identity = payload.identity as ChannelIdentity | undefined;
+        if (!identity?.external_id_hash || !identity.channel) {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            'channel identity with external_id_hash and channel is required',
+            M09,
+          );
+        }
+        if (!/^[0-9a-f]{64}$/.test(identity.external_id_hash)) {
+          // A raw identifier would sit in the append-only ledger forever.
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            'external_id_hash must be a sha256 hex digest; raw channel identifiers must never enter the Arena',
+            M09,
+          );
+        }
+
+        const existing = this.episode.channel_bindings.find(
+          (b) =>
+            b.identity.channel === identity.channel &&
+            b.identity.external_id_hash === identity.external_id_hash,
+        );
+
+        if (existing) {
+          // Reconnect. Same participant, no new PARTICIPANT_JOINED identity.
+          this.emit(
+            'CHANNEL_PARTICIPANT_RECONNECTED',
+            actor,
+            {
+              channel: identity.channel,
+              external_id_hash: identity.external_id_hash,
+              participant_id: existing.participant_id,
+            },
+            cid,
+          );
+          this.emit('PARTICIPANT_JOINED', actor, {
+            participant_id: existing.participant_id,
+            seat_id: null,
+            channel: identity.channel,
+          });
+          return;
+        }
+
+        const participantId = String(
+          payload.participant_id ??
+            `${this.episode.episode_id}-p-${identity.channel}-${identity.external_id_hash.slice(0, 12)}`,
+        );
+        this.emit(
+          'CHANNEL_PARTICIPANT_INGRESSED',
+          actor,
+          { identity, participant_id: participantId },
+          cid,
+        );
+        this.emit('PARTICIPANT_JOINED', actor, {
+          participant_id: participantId,
+          seat_id: payload.seat_id ?? null,
+          channel: identity.channel,
+        });
+        return;
+      }
+
+      case 'DISCONNECT_CHANNEL_PARTICIPANT': {
+        // M09 gate 3. A disconnect marks presence, and nothing else. The
+        // episode, its ledger and the binding all survive, so a reconnect
+        // rejoins the same reality rather than starting a second one.
+        const binding = this.requireBinding(payload.channel, payload.external_id_hash);
+        this.emit(
+          'CHANNEL_DISCONNECTED',
+          actor,
+          {
+            channel: binding.identity.channel,
+            external_id_hash: binding.identity.external_id_hash,
+            participant_id: binding.participant_id,
+            reason: String(payload.reason ?? 'disconnected'),
+          },
+          cid,
+        );
+        this.emit('PARTICIPANT_LEFT', actor, { participant_id: binding.participant_id });
+        return;
+      }
+
+      case 'IMPORT_CHANNEL_SIGNAL': {
+        // M09 gate 4. Weight is derived from whether the adapter verified the
+        // identity, not chosen by the caller — an unverified reaction cannot be
+        // imported as a verified human vote however it is labelled.
+        const binding = this.requireBinding(payload.channel, payload.external_id_hash);
+        const kind = String(payload.kind ?? 'REACTION');
+        if (!['REACTION', 'MESSAGE', 'VOTE_LIKE'].includes(kind)) {
+          throw new ArenaError('CONTRACT_VIOLATION', `invalid signal kind ${kind}`, M09);
+        }
+        const weightClass = binding.identity.verified ? 'VERIFIED_HUMAN' : 'EXTERNAL_SIGNAL';
+        this.emit(
+          'CHANNEL_SIGNAL_IMPORTED',
+          actor,
+          {
+            signal_id: String(
+              payload.signal_id ?? `${this.episode.episode_id}-sig-${this.headSequence + 1}`,
+            ),
+            channel: binding.identity.channel,
+            participant_id: binding.participant_id,
+            kind,
+            value: String(payload.value ?? ''),
+            weight_class: weightClass,
+          },
+          cid,
+        );
+        return;
+      }
+
+      case 'RECORD_DISCLOSURE': {
+        // M08 gate 6.
+        const text = String(payload.disclosure_text ?? '').trim();
+        if (!text) {
+          throw new ArenaError('CONTRACT_VIOLATION', 'disclosure_text is required', M08);
+        }
+        const consent = String(payload.consent ?? 'NOT_ASKED');
+        if (!['GRANTED', 'DECLINED', 'NOT_ASKED'].includes(consent)) {
+          throw new ArenaError('CONTRACT_VIOLATION', `invalid consent ${consent}`, M08);
+        }
+        // Recording without granted consent is refused here rather than logged
+        // as an after-the-fact regret.
+        if (payload.recording === true && consent !== 'GRANTED') {
+          throw new ArenaError(
+            'CAPABILITY_NOT_GRANTED',
+            `cannot record: consent is ${consent}`,
+            M08,
+          );
+        }
+        this.emit(
+          'RECORDING_DISCLOSURE_RECORDED',
+          actor,
+          {
+            disclosure_id: String(
+              payload.disclosure_id ?? `${this.episode.episode_id}-disc-${this.headSequence + 1}`,
+            ),
+            participant_id: String(payload.participant_id ?? ''),
+            channel: String(payload.channel ?? 'web'),
+            disclosure_text: text,
+            recording: Boolean(payload.recording),
+            consent,
+          },
+          cid,
+        );
+        return;
+      }
+
+      case 'START_PARTICIPANT_HANDOFF': {
+        // M08 gate 4, Arena side. Context transfers by reference to the ledger
+        // position, so the receiver reads authoritative state rather than being
+        // told a summary of it.
+        const from = String(payload.from_participant_id ?? '');
+        const to = String(payload.to_participant_id ?? '');
+        for (const id of [from, to]) {
+          if (!this.episode.participants.some((x) => x.participant_id === id)) {
+            throw new ArenaError('NOT_FOUND', `unknown participant ${id}`, M08);
+          }
+        }
+        if (from === to) {
+          throw new ArenaError('CONTRACT_VIOLATION', 'cannot hand off to self', M08);
+        }
+        this.emit(
+          'PARTICIPANT_HANDOFF_STARTED',
+          actor,
+          {
+            handoff_id: String(
+              payload.handoff_id ?? `${this.episode.episode_id}-ho-${this.headSequence + 1}`,
+            ),
+            from_participant_id: from,
+            to_participant_id: to,
+            reason: String(payload.reason ?? ''),
+            context_from_sequence: this.headSequence,
+          },
+          cid,
+        );
+        return;
+      }
+
+      case 'ACCEPT_PARTICIPANT_HANDOFF': {
+        const handoffId = String(payload.handoff_id ?? '');
+        const handoff = this.episode.handoffs.find((h) => h.handoff_id === handoffId);
+        if (!handoff) {
+          throw new ArenaError('NOT_FOUND', `unknown handoff ${handoffId}`, M08);
+        }
+        if (handoff.accepted) {
+          throw new ArenaError(
+            'CONTRACT_VIOLATION',
+            `handoff ${handoffId} was already accepted`,
+            M08,
+          );
+        }
+        this.emit('PARTICIPANT_HANDOFF_ACCEPTED', actor, { handoff_id: handoffId }, cid);
+        return;
+      }
+
       case 'REGISTER_TOOL': {
         // Only an authorized moderator may put a tool into the registry, and a
         // dangerous class always carries mandatory confirmation regardless of
@@ -1591,6 +1887,22 @@ export class ArenaEngine {
         );
       }
     }
+  }
+
+  private requireBinding(channel: unknown, externalIdHash: unknown): ChannelBinding {
+    const binding = this.episode.channel_bindings.find(
+      (b) =>
+        b.identity.channel === String(channel) &&
+        b.identity.external_id_hash === String(externalIdHash),
+    );
+    if (!binding) {
+      throw new ArenaError(
+        'NOT_FOUND',
+        `no channel binding for ${String(channel)}:${String(externalIdHash).slice(0, 12)}…`,
+        M09,
+      );
+    }
+    return binding;
   }
 
   private requireInvocation(invocationId: unknown): ToolInvocation {

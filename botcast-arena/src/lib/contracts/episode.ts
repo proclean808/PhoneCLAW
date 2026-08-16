@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { Actor, Id, Iso8601, Sequence } from './primitives';
 import { DerivedSeat } from './persona';
 import { A2AAgentRecord, ToolDescriptor, ToolInvocation } from './tools';
+import { ChannelBinding, ChannelSignal, DisclosureRecord, HandoffRecord } from './channels';
 
 /**
  * M02_ARENA_CONTROL_PLANE contracts — the authoritative episode.
@@ -211,6 +212,11 @@ export const Episode = z.object({
   tools: z.array(ToolDescriptor).default([]),
   tool_invocations: z.array(ToolInvocation).default([]),
   a2a_agents: z.array(A2AAgentRecord).default([]),
+  /** M08/M09: external identity → canonical participant, and what arrived. */
+  channel_bindings: z.array(ChannelBinding).default([]),
+  channel_signals: z.array(ChannelSignal).default([]),
+  disclosures: z.array(DisclosureRecord).default([]),
+  handoffs: z.array(HandoffRecord).default([]),
   stop_conditions: StopConditions,
   /** Kill switches, per M02 build list. Engaged switches fail closed. */
   kill_switches: z

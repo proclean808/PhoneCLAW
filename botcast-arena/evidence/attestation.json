@@ -1,6 +1,6 @@
 {
-  "run_id": "efbec3a6-f06c-4b46-885a-1a4bf00848ba",
-  "attested_at": "2026-08-16T13:44:54.709Z",
+  "run_id": "53adbcd4-b6be-49ad-ac3b-9e1839c7f4c6",
+  "attested_at": "2026-08-16T14:02:22.624Z",
   "tree": {
     "algorithm": "sha256-merkle-v1",
     "roots": [
@@ -9,23 +9,24 @@
       "contracts",
       "scripts"
     ],
-    "source_root": "2f291ec1d80782c051963a0fa7b4432cdcf5cf26a3dc4f3d1fdb4026bd828f57",
-    "artifacts_root": "74eea156e4b6cd97821696dc8694ca2fb1bb06b26931869dee593e2e6397fbb6",
-    "file_count": 46
+    "source_root": "620fc3db57135899c51427df11638e7fa14fb61a114fe38ba86934639d0e58d5",
+    "artifacts_root": "923e4e95603b908a8f8df7efb946954348c8fa98fcdf99413b2d3d8fbe3b0c79",
+    "file_count": 48
   },
-  "commit_informational": "9d961880a27ba990257f12ee58a9a74e366bc666",
+  "commit_informational": "b0b33e525c40e4f5ae56fc6619c9214e83dbd685",
   "node_version": "v22.22.2",
   "suites": [
     {
-      "command": "npx tsx --test tests/acceptance.test.ts tests/integrity.test.ts tests/postgres.test.ts tests/replay.test.ts tests/sealed-leak.test.ts tests/tools.test.ts",
-      "tests": 83,
-      "pass": 83,
+      "command": "npx tsx --test tests/acceptance.test.ts tests/channels.test.ts tests/integrity.test.ts tests/postgres.test.ts tests/replay.test.ts tests/sealed-leak.test.ts tests/tools.test.ts",
+      "tests": 99,
+      "pass": 99,
       "fail": 0,
       "skipped": 0
     }
   ],
   "artifacts": {
     "tests/acceptance.test.ts": "c08551d478a55b47564198f6714e9d51fba886d893499dc3b3cf99dfeba2265a",
+    "tests/channels.test.ts": "08ee8f2b5a489b03307da7d96bbeb52bb903e21c830e31d068391e8c945a6e30",
     "tests/integrity.test.ts": "d9655b1ae0305c41a09651fb171605310c240b8716fa1a40fd71bfe1b674208e",
     "tests/postgres.test.ts": "3e0279a86e12a8f70f8178d8a19763ccc20c1b03c398d2715215fe5b6621bd05",
     "tests/replay.test.ts": "f6ff09523183e62b5e76babf7678130c2e18cd996ab8cab15f2c143e85544d77",

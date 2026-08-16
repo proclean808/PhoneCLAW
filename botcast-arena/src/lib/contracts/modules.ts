@@ -359,22 +359,104 @@ export const MODULE_MATRIX: ModuleRecord[] = [
   {
     module_id: 'M08_REALTIME_MEDIA_PHONE',
     name: 'Realtime Voice, Video, SIP and Human Handoff',
-    version: '0.0.0',
-    status: 'NOT_STARTED',
-    artifact_refs: [],
-    acceptance_results: [],
-    known_limitations: ['Requires LiveKit credentials and a SIP trunk; neither is provisioned.'],
-    open_objections: [],
+    version: '0.1.0',
+    status: 'IN_PROGRESS',
+    artifact_refs: ['src/lib/contracts/channels.ts', 'src/lib/arena/engine.ts'],
+    acceptance_results: [
+      {
+        gate: 'Recording/disclosure state is logged',
+        status: 'PASS',
+        evidence:
+          'tests/channels.test.ts: disclosure text, consent and recording flag are recorded with a ledger position; recording without GRANTED consent is refused rather than logged after the fact',
+        evidence_refs: ['tests/channels.test.ts'],
+      },
+      {
+        gate: 'Real phone caller joins an Episode as a Participant',
+        status: 'BLOCKED',
+        evidence:
+          'The Arena-side ingress is implemented and tested (a phone identity becomes one canonical Participant), but no SIP trunk or media substrate exists, so no real caller has joined. Unverified.',
+        evidence_refs: [],
+      },
+      {
+        gate: 'AI can greet and converse with caller',
+        status: 'BLOCKED',
+        evidence: 'Requires M04 provider completions and a media path; neither exists in this build.',
+        evidence_refs: [],
+      },
+      {
+        gate: 'Human barge-in revokes AI speaking lease inside measured threshold',
+        status: 'BLOCKED',
+        evidence:
+          'Barge-in revocation is proven in tests/acceptance.test.ts, but "inside measured threshold" needs a real call to measure. No latency has been measured.',
+        evidence_refs: [],
+      },
+      {
+        gate: 'Warm transfer preserves context',
+        status: 'BLOCKED',
+        evidence:
+          'The handoff record and its context ledger position are implemented and tested, but no media is transferred and no real call exists to warm-transfer. Unverified.',
+        evidence_refs: [],
+      },
+      {
+        gate: 'Only authorized seat receives granted vision frames/regions',
+        status: 'NOT_STARTED',
+        evidence: 'No vision permission model implemented.',
+        evidence_refs: [],
+      },
+    ],
+    known_limitations: [
+      'No LiveKit, no SIP trunk, no media of any kind. This module is the Arena side of the boundary only — the contract an adapter would call.',
+      'Caller identity is stored as a channel-scoped SHA-256 hash plus a redacted display label; the raw number never enters the Arena, so caller-number lookup is deliberately impossible.',
+      'Handoff transfers context by ledger reference, not audio.',
+    ],
+    open_objections: [
+      'M08 cannot reach PASS until a real phone caller joins through a real media substrate.',
+    ],
   },
   {
     module_id: 'M09_EXTERNAL_CHANNEL_ADAPTERS',
     name: 'Discord, Social and Messaging Adapters',
-    version: '0.0.0',
-    status: 'NOT_STARTED',
-    artifact_refs: [],
-    acceptance_results: [],
-    known_limitations: ['No channel tokens provisioned.'],
-    open_objections: [],
+    version: '0.1.0',
+    status: 'IN_PROGRESS',
+    artifact_refs: ['src/lib/contracts/channels.ts', 'src/lib/arena/engine.ts'],
+    acceptance_results: [
+      {
+        gate: 'Message/event from external channel maps to one canonical Participant/Episode',
+        status: 'PASS',
+        evidence:
+          'tests/channels.test.ts: re-ingress of the same identity returns the same participant and increments a counter; an adapter supplying a different participant_id for a known identity cannot mint a second one; the same external id in two channels stays two participants',
+        evidence_refs: ['tests/channels.test.ts'],
+      },
+      {
+        gate: 'Outbound BotCast state changes are idempotent',
+        status: 'PASS',
+        evidence:
+          'tests/acceptance.test.ts and tests/postgres.test.ts: a duplicate command_id returns the original events with no ledger growth, across instances; tests/channels.test.ts: repeated ingress is non-forking',
+        evidence_refs: ['tests/acceptance.test.ts', 'tests/postgres.test.ts', 'tests/channels.test.ts'],
+      },
+      {
+        gate: 'External reactions are imported as attributed signals, not treated as verified one-person-one-vote',
+        status: 'PASS',
+        evidence:
+          'tests/channels.test.ts: weight class is derived from identity verification at import time, so a caller asking for VERIFIED_HUMAN on an unverified identity still gets EXTERNAL_SIGNAL',
+        evidence_refs: ['tests/channels.test.ts'],
+      },
+      {
+        gate: 'Discord disconnect does not destroy or fork the Episode',
+        status: 'BLOCKED',
+        evidence:
+          'The channel-agnostic invariant is proven in tests/channels.test.ts — a disconnect only marks presence, the binding and ledger survive, and reconnect rejoins the same participant. But no Discord adapter is connected, so the Discord-specific gate is unverified.',
+        evidence_refs: [],
+      },
+    ],
+    known_limitations: [
+      'No Discord, Slack, Telegram, WhatsApp, X or LinkedIn adapter exists. This is the ingress contract an adapter would call, not an adapter.',
+      'External identifiers are accepted only as channel-scoped SHA-256 hashes; the Arena cannot resolve a hash back to a handle or number.',
+      'No outbound delivery to any channel is implemented.',
+    ],
+    open_objections: [
+      'M09 cannot reach PASS until a real external adapter connects.',
+    ],
   },
   {
     module_id: 'M10_PLATFORMULA_TOOL_SKILL_LAYER',

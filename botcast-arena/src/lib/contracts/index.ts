@@ -11,4 +11,5 @@ export * from './episode';
 export * from './events';
 export * from './evidence';
 export * from './tools';
+export * from './channels';
 export * from './modules';
