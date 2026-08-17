@@ -628,10 +628,11 @@ export const MODULE_MATRIX: ModuleRecord[] = [
 
 /** Master-review items that remain unmet, for /status and GET /api/modules. */
 export const MASTER_REVIEW_BLOCKERS: string[] = [
-  'At least two cloud providers completing real turns — no credentials available.',
-  'At least one local model — no endpoint registered.',
-  'Real phone caller as Participant — M08 not started.',
-  'Real Discord or other external adapter — M09 not started.',
-  'Blinded or identity-hidden judging mode — M07 partial.',
-  'At least two humans — no authentication, so distinct humans are indistinguishable.',
+  'At least two cloud providers completing real turns — no API keys configured (M04).',
+  'At least one local model — no endpoint registered (M04).',
+  'Real phone caller as Participant — Arena-side ingress exists; no SIP trunk or media substrate (M08).',
+  'Real Discord or other external adapter — Arena-side ingress exists; no adapter connected (M09).',
+  'One external MCP tool and one remote agent — scoping and elevation exist; no MCP server or remote agent (M10).',
+  'At least two humans — no authentication, so distinct humans are indistinguishable (M03).',
+  'Per-seat and per-episode cost — needs BOTCAST_MODEL_PRICING and real provider calls (M12).',
 ];
