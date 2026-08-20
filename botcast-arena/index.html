@@ -1,0 +1,1952 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>BotCast Arena · Portable Evidence Build</title>
+<meta name="description" content="Multi-model arena with observed-only telemetry. Runs on Poe Canvas, Manus, Emergent, Lovable, and GenSpark.">
+<style>
+:root{--bg:#050914;--surface:#0a1221;--card:#101a2d;--line:#213251;--text:#e8eef8;--muted:#95a4ba;--dim:#66758d;--blue:#38bdf8;--green:#34d399;--purple:#a78bfa;--yellow:#facc15;--red:#fb7185;--r:12px;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;--sans:Inter,system-ui,sans-serif}
+@media(prefers-color-scheme:light){:root{--bg:#edf2f7;--surface:#f8fafc;--card:#fff;--line:#cbd5e1;--text:#162033;--muted:#475569;--dim:#7b879b}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 78% -10%,rgba(56,189,248,.14),transparent 34%),var(--bg);color:var(--text);font:14px/1.5 var(--sans)}
+button,input,textarea,select{font:inherit}
+.top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.head{display:flex;align-items:center;gap:11px;padding:12px 17px}
+.brand{font:800 16px var(--mono);letter-spacing:1.8px;background:linear-gradient(90deg,var(--blue),var(--purple));background-clip:text;color:transparent}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--red);box-shadow:0 0 11px var(--red)}
+.dot.ok{background:var(--green);box-shadow:0 0 11px var(--green)}
+.dot.sim{background:var(--purple);box-shadow:0 0 11px var(--purple)}
+.runtime{margin-left:auto;font:10px var(--mono);color:var(--muted);text-align:right}
+nav{display:flex;gap:4px;overflow:auto;padding:0 12px 9px;scrollbar-width:none}
+nav button{border:1px solid transparent;background:none;color:var(--muted);padding:8px 12px;border-radius:8px;white-space:nowrap;cursor:pointer}
+nav button.active{color:var(--blue);border-color:var(--blue);background:var(--card)}
+main{max-width:1320px;margin:auto;padding:18px}
+.panel{display:none}
+.panel.active{display:block}
+.title{display:flex;gap:10px;align-items:baseline;margin:3px 0 15px;flex-wrap:wrap}
+.title h1{font:700 14px var(--mono);letter-spacing:1.4px;margin:0}
+.title span{font:10px var(--mono);color:var(--dim)}
+.notice{padding:12px 14px;margin-bottom:14px;border:1px solid color-mix(in srgb,var(--blue) 55%,var(--line));background:color-mix(in srgb,var(--blue) 6%,var(--card));border-radius:var(--r);color:var(--muted)}
+.notice strong{color:var(--text)}
+.notice.warn{border-color:color-mix(in srgb,var(--yellow) 50%,var(--line));background:color-mix(in srgb,var(--yellow) 6%,var(--card))}
+.notice code{font:11px var(--mono);color:var(--blue)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.stack{display:grid;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:15px}
+.card h2{font:700 10px var(--mono);letter-spacing:1.1px;color:var(--muted);margin:0 0 11px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.between{justify-content:space-between}
+.label{display:block;margin:9px 0 5px;font:10px var(--mono);letter-spacing:.6px;color:var(--dim)}
+input,textarea,select{width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font-size:16px;outline:none}
+textarea{min-height:94px;resize:vertical}
+input:focus,textarea:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(56,189,248,.1)}
+.btn{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);padding:9px 13px;cursor:pointer;font-weight:650}
+.btn:hover{border-color:var(--blue)}
+.btn.primary{border:0;background:linear-gradient(135deg,var(--blue),#0284c7);color:#06111e}
+.btn.danger{color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,var(--line))}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.models{display:grid;gap:8px}
+.model{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}
+.model input[type=checkbox]{width:17px;height:17px;accent-color:var(--blue)}
+.model input[type=text]{font:12px var(--mono);padding:8px}
+.badge{font:9px var(--mono);padding:3px 7px;border-radius:99px;background:var(--card);color:var(--dim);white-space:nowrap}
+.badge.run{color:var(--yellow)}
+.badge.ok{color:var(--green)}
+.badge.err{color:var(--red)}
+.badge.sim{color:var(--purple)}
+.result-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.result{min-height:160px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.result.simulated{border-color:color-mix(in srgb,var(--purple) 50%,var(--line))}
+.rhead{display:flex;gap:8px;align-items:center;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.rhead b{font:700 11px var(--mono)}
+.rhead span{margin-left:auto;font:9px var(--mono);color:var(--dim)}
+.raw{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:13px}
+.empty{padding:14px;text-align:center;color:var(--dim);font-style:italic}
+.log{max-height:220px;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:8px;background:#050911;color:#a7b5c9;font:10px/1.65 var(--mono)}
+.log [data-level=error]{color:var(--red)}
+.log [data-level=success]{color:var(--green)}
+.log [data-level=warn]{color:var(--yellow)}
+.metrics{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:12px}
+.metric{padding:11px 7px;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.metric b{display:block;font:700 18px var(--mono);color:var(--blue)}
+.metric span{font:8px var(--mono);color:var(--dim)}
+.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:9px}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{padding:8px 9px;text-align:left;border-bottom:1px solid var(--line);font-size:11px}
+th{font:9px var(--mono);color:var(--dim);background:var(--surface)}
+td code{font:10px var(--mono);color:var(--blue)}
+.ow-toolbar{display:grid;grid-template-columns:1fr 210px;gap:9px;margin-bottom:11px}
+.ow-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.ow-card{padding:13px;border:1px solid var(--line);border-radius:10px;background:var(--card);display:grid;gap:8px}
+.ow-card.selected{border-color:var(--green)}
+.ow-head{display:flex;gap:8px;align-items:flex-start}
+.ow-head input{width:17px;height:17px;accent-color:var(--green)}
+.ow-name{font:700 12px var(--mono)}
+.ow-maker{font-size:10px;color:var(--dim)}
+.ow-id{font:9px var(--mono);color:var(--blue);overflow-wrap:anywhere}
+.tags{display:flex;gap:4px;flex-wrap:wrap}
+.tag{font:8px var(--mono);padding:3px 6px;border:1px solid var(--line);border-radius:99px;color:var(--muted);background:var(--surface)}
+.fit{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
+.fit span{padding:3px 1px;text-align:center;border-radius:4px;background:var(--surface);color:var(--dim);font:8px var(--mono)}
+.fit span.on{color:var(--green);background:rgba(52,211,153,.09)}
+.ow-note{font-size:10px;color:var(--muted)}
+.ow-handle{display:grid;grid-template-columns:1fr auto auto;gap:6px}
+.ow-handle input{font:11px var(--mono);padding:8px}
+.memory-list{display:grid;gap:7px}
+.memory-item{display:grid;grid-template-columns:1fr auto;gap:8px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.memory-item b{font:10px var(--mono)}
+.memory-item div{font-size:10px;color:var(--dim)}
+.control{display:grid;grid-template-columns:26px 1fr auto;gap:8px;align-items:center;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.control i{font-style:normal;color:var(--green)}
+.control.fail i{color:var(--red)}
+.control small{display:block;color:var(--dim)}
+.deploy-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.deploy-card{padding:14px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);display:grid;gap:9px;align-content:start}
+.deploy-card h3{margin:0;font:700 12px var(--mono);letter-spacing:.8px}
+.steps{margin:0;padding-left:17px;font-size:12px;color:var(--muted)}
+.steps li{margin:4px 0}
+pre.cmd{margin:0;padding:9px;border:1px solid var(--line);border-radius:8px;background:#050911;color:#a7b5c9;font:10px/1.6 var(--mono);overflow:auto;white-space:pre}
+.toastbox{position:fixed;z-index:99;top:62px;right:14px;display:grid;gap:7px}
+.toast{max-width:360px;padding:10px 13px;border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:8px;background:var(--card);box-shadow:0 10px 32px #0007}
+.toast.error{border-left-color:var(--red)}
+.toast.success{border-left-color:var(--green)}
+@media(max-width:1000px){
+  .ow-grid{grid-template-columns:1fr 1fr}
+  .metrics{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:800px){
+  .grid,.result-grid,.ow-grid,.deploy-grid{grid-template-columns:1fr}
+  .ow-toolbar{grid-template-columns:1fr}
+  .model{grid-template-columns:auto 1fr auto}
+  .model .remove{grid-column:2/4}
+  .runtime{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="head">
+    <span id="runtimeDot" class="dot"></span>
+    <span class="brand">BOTCAST ARENA</span>
+    <span id="runtimeText" class="runtime">DETECTING RUNTIME</span>
+  </div>
+  <nav id="nav"></nav>
+</div>
+
+<main>
+  <section id="arena" class="panel active">
+    <div class="title">
+      <h1>MODEL ARENA</h1>
+      <span>raw responses · observed client telemetry · no synthetic scoring</span>
+    </div>
+
+    <div class="notice">
+      <strong>Evidence contract:</strong> this build displays raw model responses and measurements captured by this page or reported verbatim by the transport it is connected to. It never asks a model to invent performance telemetry, and it never fills an unavailable field with an estimate. Anything the active transport does not report stays <code>UNAVAILABLE</code>. Offline transport output is labelled <code>SIMULATED</code> in the UI and in every exported receipt.
+    </div>
+
+    <div class="grid">
+      <div class="stack">
+        <div class="card">
+          <div class="row between">
+            <h2 style="margin:0">TRANSPORT</h2>
+            <span id="transportBadge" class="badge">DETECTING</span>
+          </div>
+
+          <div class="grid">
+            <div>
+              <label class="label">ACTIVE TRANSPORT</label>
+              <select id="transport">
+                <option value="auto">Auto-detect</option>
+                <option value="poe">Poe Canvas embed API</option>
+                <option value="relay">Server relay (recommended)</option>
+                <option value="direct">Direct OpenAI-compatible</option>
+                <option value="offline">Offline (simulated)</option>
+              </select>
+            </div>
+            <div>
+              <label class="label">BRANCH TIMEOUT</label>
+              <select id="timeout">
+                <option value="60000">60 seconds</option>
+                <option value="90000" selected>90 seconds</option>
+                <option value="120000">120 seconds</option>
+                <option value="180000">180 seconds</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="relayCfg" hidden>
+            <label class="label">RELAY BASE URL <span style="color:var(--dim)">(blank = same origin)</span></label>
+            <div class="ow-handle" style="grid-template-columns:1fr auto">
+              <input id="relayBase" placeholder="https://your-deployment.example.com">
+              <button id="relayProbe" class="btn">Probe</button>
+            </div>
+          </div>
+
+          <div id="directCfg" hidden>
+            <label class="label">OPENAI-COMPATIBLE BASE URL</label>
+            <input id="directBase" placeholder="https://api.example.com/v1">
+            <label class="label">API KEY <span style="color:var(--dim)">(kept in page memory only; never stored, never exported)</span></label>
+            <input id="directKey" type="password" autocomplete="off" placeholder="sk-...">
+            <div class="notice warn" style="margin:10px 0 0">
+              <strong>Browser-side key warning:</strong> in direct mode the key travels from this page to the endpoint you name, and any published copy of this page exposes it to whoever opens it. Use this only for a private/local endpoint. For anything published, use the relay transport so the key stays server-side.
+            </div>
+          </div>
+
+          <div id="transportNote" class="ow-note" style="margin-top:9px"></div>
+        </div>
+
+        <div class="card">
+          <h2>RUN CONFIGURATION</h2>
+
+          <label class="label">OBJECTIVE</label>
+          <textarea id="objective" placeholder="Enter the actual task for every selected model. No task is generated automatically."></textarea>
+
+          <label class="label">TOPOLOGY</label>
+          <select id="strategy">
+            <option value="parallel">Parallel raw comparison</option>
+            <option value="debate">Parallel adversarial positions</option>
+            <option value="swarm">Parallel independent angles</option>
+            <option value="waterfall">Sequential handoff</option>
+          </select>
+
+          <label class="label" id="handleLabel">EXACT MODEL IDENTIFIERS</label>
+          <div id="modelList" class="models"></div>
+
+          <div class="row" style="margin-top:10px">
+            <button id="addModel" class="btn">+ Add identifier</button>
+            <button id="launch" class="btn primary">▶ Run selected models</button>
+            <button id="cancel" class="btn danger" disabled>Cancel locally</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row between">
+            <h2 style="margin:0">RUN EVENT LOG</h2>
+            <button id="clearLog" class="btn">Clear</button>
+          </div>
+          <div id="eventLog" class="log"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row between">
+          <h2 style="margin:0">RAW MODEL RESPONSES</h2>
+          <span id="runBadge" class="badge">NO RUN</span>
+        </div>
+        <div id="results" class="result-grid" style="margin-top:11px"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="openweights" class="panel">
+    <div class="title">
+      <h1>OPEN-WEIGHT ROUTER</h1>
+      <span>catalog metadata · exact identifier required</span>
+    </div>
+
+    <div class="notice">
+      <strong>No routing fiction:</strong> a checkpoint name is not automatically a valid identifier on your transport. On Poe it must be the exact bot handle; on relay/direct it must be a model id your endpoint actually serves. <em>Use checkpoint</em> copies the Hugging Face id into the field for transports that address models that way — it still has to exist on your endpoint. Missing identifiers are a hard stop, never a guess.
+    </div>
+
+    <div class="card">
+      <div class="ow-toolbar">
+        <input id="owSearch" placeholder="Search family, maker, checkpoint, capability, or license">
+
+        <select id="owFilter">
+          <option value="all">All deployment classes</option>
+          <option value="edge">Phone / edge</option>
+          <option value="laptop">Laptop / workstation</option>
+          <option value="server">Server</option>
+          <option value="cluster">Cluster</option>
+        </select>
+      </div>
+
+      <div class="row between" style="margin-bottom:11px">
+        <div class="row">
+          <button id="selectLocal" class="btn">Select practical local set</button>
+          <button id="clearOpen" class="btn">Clear selection</button>
+        </div>
+        <button id="configureOpen" class="btn primary">Configure selected in Arena</button>
+      </div>
+
+      <div id="owGrid" class="ow-grid"></div>
+    </div>
+  </section>
+
+  <section id="trace" class="panel">
+    <div class="title">
+      <h1>TRACE RECEIPT</h1>
+      <span>Arena-controlled fan-out only</span>
+    </div>
+
+    <div class="notice">
+      <strong>Scope:</strong> these timings begin and end inside this page. They measure orchestration wall time and response delivery — not provider compute time. Token counts appear only when the transport returns a provider usage block; the relay additionally reports its own measured upstream wall time, which is still not provider compute. Internal model/tool fan-out is <code>UNAVAILABLE</code> on every supported transport and is never inferred.
+    </div>
+
+    <div class="metrics">
+      <div class="metric"><b id="mLaunched">0</b><span>LAUNCHED</span></div>
+      <div class="metric"><b id="mComplete">0</b><span>COMPLETE</span></div>
+      <div class="metric"><b id="mFailed">0</b><span>FAILED</span></div>
+      <div class="metric"><b id="mPeak">0</b><span>PEAK ACTIVE</span></div>
+      <div class="metric"><b id="mWall">—</b><span>WALL MS</span></div>
+      <div class="metric"><b id="mYield">—</b><span>COMPLETION</span></div>
+    </div>
+
+    <div class="card">
+      <div class="row between">
+        <h2 style="margin:0">BRANCH RECEIPTS</h2>
+        <button id="exportTrace" class="btn">Export trace JSON</button>
+      </div>
+      <div id="traceTable" class="table-wrap" style="margin-top:10px">
+        <div class="empty">Run the Arena to generate observed receipts.</div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <h2>FIELD AVAILABILITY BY TRANSPORT</h2>
+      <div id="fieldMatrix" class="table-wrap"></div>
+    </div>
+  </section>
+
+  <section id="memory" class="panel">
+    <div class="title">
+      <h1>SESSION RECEIPTS</h1>
+      <span>RAM only · exportable · no persistence claim</span>
+    </div>
+
+    <div class="notice">
+      <strong>Persistence:</strong> receipts live in this page's memory. Poe Canvas disables browser storage entirely; on the other hosts this build still does not write receipts to storage, so a reload clears them. Export to keep anything. No API key is ever included in an export.
+    </div>
+
+    <div class="row" style="margin-bottom:10px">
+      <button id="exportSession" class="btn primary">Export session JSON</button>
+      <button id="clearSession" class="btn danger">Clear session receipts</button>
+    </div>
+
+    <div id="memoryList" class="memory-list">
+      <div class="empty">No completed runs.</div>
+    </div>
+  </section>
+
+  <section id="controls" class="panel">
+    <div class="title">
+      <h1>CONTROL AUDIT</h1>
+      <span>deterministic local checks</span>
+    </div>
+
+    <div class="notice">
+      <strong>Bounded scope:</strong> this audit checks the runtime binding, transport configuration, identifier validity, trace completeness, simulation labelling, secret handling, and prohibited dependency exposure. It is not a network or model security scan and makes no claim about the endpoint behind the relay.
+    </div>
+
+    <button id="runAudit" class="btn primary">Run control audit</button>
+
+    <div id="auditResults" class="stack" style="margin-top:12px">
+      <div class="empty">Audit not run.</div>
+    </div>
+  </section>
+
+  <section id="deploy" class="panel">
+    <div class="title">
+      <h1>BUILD · DEPLOY · PUBLISH</h1>
+      <span>same file, five hosts</span>
+    </div>
+
+    <div class="notice">
+      <strong>One artifact:</strong> this page has no external script, stylesheet, font, or image dependency, so it publishes as a static file anywhere. Only the transport changes per host. Full copy in <code>botcast-arena/DEPLOY.md</code>; ready-to-paste build prompts in <code>botcast-arena/PROMPTS.md</code>.
+    </div>
+
+    <div id="deployGrid" class="deploy-grid"></div>
+  </section>
+</main>
+
+<div id="toastbox" class="toastbox"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ==========================================================================
+   BotCast Arena — portable evidence build
+   Runs unchanged on: Poe Canvas, Manus, Emergent, Lovable, GenSpark, and any
+   static host. The transport layer is the only host-specific surface.
+   ========================================================================== */
+
+const APP = {
+  name:'BotCast Arena',
+  version:'4.0.0-portable',
+  traceSchema:'botcast.arena.trace.v2',
+  sessionSchema:'botcast.arena.session.v2',
+  poeHandler:'botcast-evidence-v4'
+};
+
+const $ = selector => document.querySelector(selector);
+const $$ = selector => [...document.querySelectorAll(selector)];
+const iso = () => new Date().toISOString();
+const perf = () => performance.now();
+const UNAVAIL = 'UNAVAILABLE';
+
+const PANELS = [
+  ['arena','◉ Arena'],
+  ['openweights','◇ Open Weights'],
+  ['trace','⌁ Trace Receipt'],
+  ['memory','◆ Session'],
+  ['controls','⬡ Controls'],
+  ['deploy','⇧ Deploy']
+];
+
+const C = {
+  NO_TRANSPORT:'ERR_TRANSPORT_UNAVAILABLE',
+  POE_RUNTIME:'ERR_POE_RUNTIME_UNAVAILABLE',
+  RELAY_UNREACHABLE:'ERR_RELAY_UNREACHABLE',
+  RELAY_HTTP:'ERR_RELAY_HTTP',
+  DIRECT_CONFIG:'ERR_DIRECT_ENDPOINT_UNCONFIGURED',
+  DIRECT_HTTP:'ERR_DIRECT_HTTP',
+  EMPTY:'ERR_OBJECTIVE_EMPTY',
+  NO_MODELS:'ERR_NO_MODELS_SELECTED',
+  INVALID_ID:'ERR_INVALID_MODEL_IDENTIFIER',
+  ID_REQUIRED:'ERR_MODEL_IDENTIFIER_REQUIRED',
+  TIMEOUT:'ERR_TIMEOUT',
+  SENDER:'ERR_SENDER_MISMATCH',
+  REMOTE:'ERR_REMOTE_RESPONSE',
+  SEND:'ERR_SEND_REJECTED',
+  CANCEL:'ERR_RUN_CANCELLED',
+  STALE:'ERR_STALE_RESPONSE',
+  DUP:'ERR_DUPLICATE_RESPONSE',
+  STREAM:'ERR_STREAM_DECODE',
+  RUN_ACTIVE:'ERR_RUN_ACTIVE'
+};
+
+const SYSTEM_PROMPT = [
+  'You are one branch of a multi-model comparison run.',
+  'Answer the user objective directly and completely.',
+  'State your assumptions and name the evidence gaps you cannot close.',
+  'Do not invent sources, telemetry, traces, tool calls, or benchmark results.',
+  'Do not describe or estimate your own token usage or latency: the harness measures what it can and marks the rest UNAVAILABLE.'
+].join(' ');
+
+const DEFAULT_IDS = {
+  poe:['GPT-5.4','Claude-Sonnet-4.6','Gemini-3.1-Pro'],
+  relay:['gpt-4o-mini','claude-sonnet-4-5','llama-3.3-70b-instruct'],
+  direct:['gpt-4o-mini','gpt-4o'],
+  offline:['offline-branch-a','offline-branch-b']
+};
+
+const OPEN_MODELS = [
+  {id:'qwen3_8b',family:'Qwen3 8B',maker:'Alibaba · Qwen',checkpoint:'Qwen/Qwen3-8B',params:'8B dense',context:'128K',license:'Apache-2.0',cap:['reasoning','multilingual','tools'],fit:['laptop','server'],note:'Balanced workstation-class candidate.',handle:'',selected:true},
+  {id:'qwen3_30b',family:'Qwen3 30B-A3B',maker:'Alibaba · Qwen',checkpoint:'Qwen/Qwen3-30B-A3B',params:'30B · 3B active',context:'128K',license:'Apache-2.0',cap:['MoE','reasoning','agents'],fit:['server','cluster'],note:'Low active-parameter MoE.',handle:'',selected:false},
+  {id:'deepseek7b',family:'DeepSeek R1 Distill 7B',maker:'DeepSeek AI',checkpoint:'deepseek-ai/DeepSeek-R1-Distill-Qwen-7B',params:'7B dense',context:'model card',license:'MIT + upstream',cap:['reasoning','math','local'],fit:['laptop','server'],note:'Practical R1-derived local checkpoint.',handle:'',selected:true},
+  {id:'deepseekr1',family:'DeepSeek R1',maker:'DeepSeek AI',checkpoint:'deepseek-ai/DeepSeek-R1',params:'671B · 37B active',context:'128K',license:'MIT',cap:['MoE','reasoning','math'],fit:['cluster'],note:'Full model requires cluster-class infrastructure.',handle:'',selected:false},
+  {id:'kimik2',family:'Kimi K2 Instruct',maker:'Moonshot AI',checkpoint:'moonshotai/Kimi-K2-Instruct',params:'1T · 32B active',context:'128K',license:'Modified MIT',cap:['MoE','coding','tools','agents'],fit:['cluster'],note:'Open agentic flagship; infrastructure-heavy.',handle:'',selected:false},
+  {id:'nemotron35',family:'Nemotron 3.5 Lightning',maker:'NVIDIA',checkpoint:'nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4',params:'30B · 3B active',context:'up to 1M',license:'OpenMDW-1.1',cap:['MoE','agents','long context'],fit:['server','cluster'],note:'Agent and sub-agent workhorse.',handle:'',selected:false},
+  {id:'gemma4',family:'Gemma 4 E4B',maker:'Google DeepMind',checkpoint:'google/gemma-4-e4b-it',params:'E4B class',context:'up to 256K',license:'Apache-2.0',cap:['multimodal','multilingual','edge'],fit:['edge','laptop','server'],note:'Compact mobile and laptop candidate.',handle:'',selected:true}
+];
+
+const DEPLOY_TARGETS = [
+  {
+    host:'Manus AI',
+    mode:'Agent build → hosted static site (+ optional Node service)',
+    steps:[
+      'Upload <code>index.html</code> (and <code>server/</code> if you want a relay) into the Manus task workspace.',
+      'Static publish: ask Manus to deploy the folder as a website; the page runs immediately on the offline transport.',
+      'Keyed runs: have Manus run <code>server/relay.mjs</code> as a Node service, set <code>UPSTREAM_API_KEY</code> in the task environment, and expose the port.',
+      'Point the Arena at the exposed URL (Transport → Server relay → Probe) or open the published URL with <code>?transport=relay&amp;relay=https://…</code>.'
+    ],
+    cmd:'node server/relay.mjs   # serves index.html + /api/arena/*'
+  },
+  {
+    host:'Emergent',
+    mode:'Existing FastAPI backend + preview/deploy',
+    steps:[
+      'Copy <code>backend/arena_relay.py</code> (already in this repo) next to <code>server.py</code>.',
+      'Set <code>ARENA_RELAY_ENABLED=true</code> plus <code>ARENA_UPSTREAM_BASE_URL</code> / <code>ARENA_UPSTREAM_API_KEY</code> in the backend environment.',
+      'Serve <code>index.html</code> from any static path (or open it locally) and set the relay base to your Emergent backend URL.',
+      'Deploy from the Emergent UI; the relay ships with the backend container.'
+    ],
+    cmd:'ARENA_RELAY_ENABLED=true uvicorn server:app --host 0.0.0.0 --port 8001'
+  },
+  {
+    host:'Lovable',
+    mode:'React/Vite project + Supabase edge function',
+    steps:[
+      'New project → paste the Lovable prompt from <code>botcast-arena/PROMPTS.md</code>.',
+      'Drop <code>index.html</code> into <code>public/arena.html</code> to publish it verbatim alongside the generated app.',
+      'Enable the backend, then implement the edge function <code>arena-chat</code> against the same contract (<code>POST /api/arena/chat</code> body and SSE frames).',
+      'Publish from the Lovable editor; set the relay base to the function URL.'
+    ],
+    cmd:'public/arena.html  ->  https://<project>.lovable.app/arena.html'
+  },
+  {
+    host:'GenSpark',
+    mode:'AI Developer / Super Agent → published page',
+    steps:[
+      'Create a page or app project and upload <code>index.html</code> as the entry file.',
+      'Publish; the page runs on the offline transport with zero configuration.',
+      'For live models, deploy <code>server/relay.mjs</code> anywhere reachable and publish the page with <code>?transport=relay&amp;relay=…</code>.',
+      'Do not paste an API key into the published page: GenSpark pages are shareable by default.'
+    ],
+    cmd:'https://<published-url>/?transport=relay&relay=https://your-relay.example.com'
+  },
+  {
+    host:'Poe Canvas',
+    mode:'Original host, unchanged behaviour',
+    steps:[
+      'Paste this file into a Poe Canvas app.',
+      'The Poe transport is auto-detected from <code>window.Poe</code>; identifiers must be exact bot handles.',
+      'Provider token counts and internal fan-out stay <code>UNAVAILABLE</code>: the embed API does not expose them.',
+      'Storage is disabled by Poe, so export receipts you want to keep.'
+    ],
+    cmd:'window.Poe.sendUserMessage(...)  // handler: botcast-evidence-v4'
+  }
+];
+
+const state = {
+  transport:null,
+  transportId:null,
+  detected:{},
+  relay:{ok:false, info:null, base:''},
+  activeRun:null,
+  lastRun:null,
+  runs:new Map(),
+  pending:new Map(),
+  session:[],
+  poeRegistered:false
+};
+
+const config = {
+  transport:'auto',
+  relayBase:'',
+  directBase:'',
+  directKey:'',
+  timeoutMs:90000
+};
+
+/* ---------------------------------------------------------------- helpers */
+
+function esc(value){
+  return String(value ?? '').replace(/[&<>"']/g,character => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  })[character]);
+}
+
+function norm(value){
+  return String(value || '').replace(/^@/,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+}
+
+function id(){
+  return crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function toast(message,type='info'){
+  const node=document.createElement('div');
+  node.className=`toast ${type}`;
+  node.textContent=message;
+  $('#toastbox').append(node);
+  setTimeout(() => node.remove(),4200);
+}
+
+function log(message,level='info'){
+  const node=document.createElement('div');
+  node.dataset.level=level;
+  node.textContent=`${iso()} · ${message}`;
+  $('#eventLog').append(node);
+  $('#eventLog').scrollTop=$('#eventLog').scrollHeight;
+}
+
+function trimBase(value){
+  return String(value || '').trim().replace(/\/+$/,'');
+}
+
+/* Host label only. Heuristic, reported as such, never used for logic. */
+function platformLabel(){
+  if(window.Poe) return 'poe-canvas';
+  const host=location.hostname;
+  if(!host || location.protocol==='file:') return 'local-file';
+  const table=[
+    [/manus/,'manus'],
+    [/genspark/,'genspark'],
+    [/lovable|lovableproject/,'lovable'],
+    [/emergent/,'emergent'],
+    [/vercel\.app$/,'vercel'],
+    [/netlify\.app$/,'netlify'],
+    [/github\.io$/,'github-pages'],
+    [/^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/,'localhost']
+  ];
+  for(const [pattern,label] of table) if(pattern.test(host)) return label;
+  return `other:${host}`;
+}
+
+/* ------------------------------------------------------------ SSE reading */
+
+async function readSSE(response,onFrame,onRaw){
+  if(!response.body) throw new Error(C.STREAM);
+
+  const reader=response.body.getReader();
+  const decoder=new TextDecoder();
+  let buffer='';
+
+  while(true){
+    const {done,value}=await reader.read();
+    if(done) break;
+
+    buffer=(buffer+decoder.decode(value,{stream:true})).replace(/\r\n/g,'\n');
+
+    let split;
+    while((split=buffer.indexOf('\n\n'))>=0){
+      const block=buffer.slice(0,split);
+      buffer=buffer.slice(split+2);
+
+      for(const line of block.split('\n')){
+        if(!line.startsWith('data:')) continue;
+        const payload=line.slice(5).trim();
+        if(!payload) continue;
+        if(onRaw && onRaw(payload)===false) return;
+        if(payload==='[DONE]'){ onFrame({type:'done'}); return; }
+        try{ onFrame(JSON.parse(payload)); }
+        catch{ /* a non-JSON keepalive frame is not evidence; ignore it */ }
+      }
+    }
+  }
+}
+
+/* -------------------------------------------------------------- transports
+   Every transport returns: {content, usage|null, providerModel|null,
+   finishReason|null, upstreamMs|null, simulated:boolean}
+   Nothing else is ever written into a receipt.                             */
+
+const TRANSPORTS={
+
+  poe:{
+    id:'poe',
+    label:'Poe Canvas embed API',
+    identifier:'EXACT POE BOT HANDLE',
+    pattern:/^[A-Za-z0-9._-]{2,80}$/,
+    reportsUsage:false,
+    note:'Messages are sent through the host Poe client. Provider token counts, internal tool calls and model-side fan-out are not exposed by the embed API and stay UNAVAILABLE.',
+    available(){
+      return Boolean(window.Poe &&
+        typeof window.Poe.sendUserMessage==='function' &&
+        typeof window.Poe.registerHandler==='function');
+    },
+    async probe(){
+      return this.available()
+        ? {ok:true,detail:'window.Poe present'}
+        : {ok:false,detail:C.POE_RUNTIME};
+    },
+    dispatch(ctx){
+      registerPoeHandler();
+
+      return new Promise((resolve,reject) => {
+        const key=`${ctx.run.runId}:${ctx.branch.branchId}`;
+        state.pending.set(key,{ctx,resolve,reject});
+
+        window.Poe.sendUserMessage(
+          `@${ctx.modelId} ${ctx.prompt}`,
+          {
+            stream:true,
+            openChat:false,
+            handler:APP.poeHandler,
+            handlerContext:{
+              runId:ctx.run.runId,
+              branchId:ctx.branch.branchId,
+              targetHandle:ctx.modelId
+            }
+          }
+        ).then(sent => {
+          ctx.onAccepted();
+          if(!sent?.success){
+            state.pending.delete(key);
+            reject(new Error(C.SEND));
+          }
+        }).catch(error => {
+          state.pending.delete(key);
+          reject(new Error(error?.errorType ? `ERR_POE_${error.errorType}` : C.SEND));
+        });
+
+        ctx.onAbort(() => state.pending.delete(key));
+      });
+    }
+  },
+
+  relay:{
+    id:'relay',
+    label:'Server relay',
+    identifier:'MODEL ID SERVED BY YOUR RELAY',
+    pattern:/^[A-Za-z0-9._:\/-]{2,120}$/,
+    reportsUsage:true,
+    note:'Requests go to your relay, which holds the provider key server-side. Token counts appear only when the upstream returns a usage block; the relay also reports its own measured upstream wall time, which is not provider compute time.',
+    base(){ return trimBase(config.relayBase) || (location.protocol==='file:' ? '' : location.origin); },
+    available(){ return Boolean(this.base()) && state.relay.ok; },
+    async probe(){
+      const base=this.base();
+      if(!base) return {ok:false,detail:'no relay base URL'};
+
+      const abort=new AbortController();
+      const timer=setTimeout(() => abort.abort(),5000);
+
+      try{
+        const response=await fetch(`${base}/api/arena/health`,{signal:abort.signal});
+        if(!response.ok) return {ok:false,detail:`${C.RELAY_HTTP}_${response.status}`};
+
+        const info=await response.json();
+        state.relay={ok:true,info,base};
+        return {ok:true,detail:`relay ${info?.version || 'ok'}`,info};
+      }catch(error){
+        state.relay={ok:false,info:null,base};
+        return {ok:false,detail:error?.name==='AbortError' ? 'probe timeout' : C.RELAY_UNREACHABLE};
+      }finally{
+        clearTimeout(timer);
+      }
+    },
+    async dispatch(ctx){
+      const base=this.base();
+      if(!base) throw new Error(C.RELAY_UNREACHABLE);
+
+      const response=await fetch(`${base}/api/arena/chat`,{
+        method:'POST',
+        headers:{'content-type':'application/json'},
+        body:JSON.stringify({
+          model:ctx.modelId,
+          messages:[
+            {role:'system',content:SYSTEM_PROMPT},
+            {role:'user',content:ctx.prompt}
+          ],
+          stream:true,
+          runId:ctx.run.runId,
+          branchId:ctx.branch.branchId
+        }),
+        signal:ctx.signal
+      });
+
+      ctx.onAccepted();
+
+      if(!response.ok){
+        let detail='';
+        try{ detail=(await response.text()).slice(0,300); }catch{}
+        throw new Error(`${C.RELAY_HTTP}_${response.status}${detail ? ': '+detail : ''}`);
+      }
+
+      const out={content:'',usage:null,providerModel:null,finishReason:null,upstreamMs:null,simulated:false};
+      let failure=null;
+
+      await readSSE(response,frame => {
+        if(frame.type==='delta' && typeof frame.text==='string'){
+          out.content+=frame.text;
+          ctx.onDelta(out.content);
+          return;
+        }
+        if(frame.type==='error'){
+          failure=frame.code || C.REMOTE;
+          return;
+        }
+        if(frame.type==='done'){
+          if(frame.usage && typeof frame.usage==='object') out.usage=frame.usage;
+          if(frame.model) out.providerModel=frame.model;
+          if(frame.finishReason) out.finishReason=frame.finishReason;
+          if(Number.isFinite(frame.upstreamMs)) out.upstreamMs=frame.upstreamMs;
+          if(typeof frame.content==='string' && !out.content) out.content=frame.content;
+        }
+      });
+
+      if(failure) throw new Error(failure);
+      return out;
+    }
+  },
+
+  direct:{
+    id:'direct',
+    label:'Direct OpenAI-compatible',
+    identifier:'MODEL ID SERVED BY YOUR ENDPOINT',
+    pattern:/^[A-Za-z0-9._:\/-]{2,120}$/,
+    reportsUsage:true,
+    note:'The browser calls the endpoint directly. The key never leaves this tab except to that endpoint, is never stored and never exported — but a published copy of this page would expose it to every visitor. Prefer the relay for anything public.',
+    available(){ return Boolean(trimBase(config.directBase) && config.directKey); },
+    async probe(){
+      return this.available()
+        ? {ok:true,detail:'endpoint and key set (not verified until a run)'}
+        : {ok:false,detail:C.DIRECT_CONFIG};
+    },
+    async dispatch(ctx){
+      const base=trimBase(config.directBase);
+      if(!base || !config.directKey) throw new Error(C.DIRECT_CONFIG);
+
+      const response=await fetch(`${base}/chat/completions`,{
+        method:'POST',
+        headers:{
+          'content-type':'application/json',
+          authorization:`Bearer ${config.directKey}`
+        },
+        body:JSON.stringify({
+          model:ctx.modelId,
+          stream:true,
+          stream_options:{include_usage:true},
+          messages:[
+            {role:'system',content:SYSTEM_PROMPT},
+            {role:'user',content:ctx.prompt}
+          ]
+        }),
+        signal:ctx.signal
+      });
+
+      ctx.onAccepted();
+
+      if(!response.ok){
+        let detail='';
+        try{ detail=(await response.text()).slice(0,300); }catch{}
+        throw new Error(`${C.DIRECT_HTTP}_${response.status}${detail ? ': '+detail : ''}`);
+      }
+
+      const out={content:'',usage:null,providerModel:null,finishReason:null,upstreamMs:null,simulated:false};
+
+      await readSSE(response,frame => {
+        if(frame.type==='done') return;
+        if(frame.error) throw new Error(frame.error.message || C.REMOTE);
+
+        const choice=frame.choices?.[0];
+        const delta=choice?.delta?.content ?? choice?.message?.content;
+
+        if(typeof delta==='string' && delta){
+          out.content+=delta;
+          ctx.onDelta(out.content);
+        }
+        if(choice?.finish_reason) out.finishReason=choice.finish_reason;
+        if(frame.model) out.providerModel=frame.model;
+        if(frame.usage) out.usage=frame.usage;
+      });
+
+      return out;
+    }
+  },
+
+  offline:{
+    id:'offline',
+    label:'Offline (simulated)',
+    identifier:'LOCAL BRANCH LABEL',
+    pattern:/^[A-Za-z0-9._:\/-]{2,120}$/,
+    reportsUsage:false,
+    note:'No model is contacted. Deterministic local text exercises the orchestration, trace and export paths so a fresh deployment can be verified before any key exists. Every branch is marked SIMULATED in the UI and in exports.',
+    available(){ return true; },
+    async probe(){ return {ok:true,detail:'always available; produces simulated output'}; },
+    async dispatch(ctx){
+      ctx.onAccepted();
+
+      const lines=[
+        `[SIMULATED OUTPUT — no model was contacted. transport=offline, branch=${ctx.branch.branchId}, label=${ctx.modelId}]`,
+        '',
+        `Objective received (${ctx.run.objective.length} chars):`,
+        ctx.run.objective.slice(0,400),
+        '',
+        `Topology: ${ctx.run.strategy}. Prompt delivered to this branch: ${ctx.prompt.length} chars.`,
+        'This text is generated locally to verify orchestration, streaming, receipts and export.',
+        'It is not a model response and must not be read as evidence about any model.'
+      ];
+
+      let content='';
+      for(const line of lines){
+        if(ctx.signal.aborted) throw new Error(C.CANCEL);
+        content+=(content ? '\n' : '')+line;
+        ctx.onDelta(content);
+        await new Promise(resolve => setTimeout(resolve,60));
+      }
+
+      return {content,usage:null,providerModel:null,finishReason:'stop',upstreamMs:null,simulated:true};
+    }
+  }
+};
+
+function registerPoeHandler(){
+  if(state.poeRegistered || !TRANSPORTS.poe.available()) return;
+
+  window.Poe.registerHandler(APP.poeHandler,(result,context={}) => {
+    const key=`${context.runId}:${context.branchId}`;
+    const entry=state.pending.get(key);
+
+    if(!entry){
+      console.warn(C.STALE,context);
+      return;
+    }
+
+    const {ctx,resolve,reject}=entry;
+    const responses=result?.responses || [];
+    const response=responses.find(item => norm(item.senderId)===norm(context.targetHandle)) || responses[0];
+
+    if(result?.status==='error' || response?.status==='error'){
+      state.pending.delete(key);
+      ctx.branch.content=response?.content || '';
+      reject(new Error(C.REMOTE));
+      return;
+    }
+
+    if(!response) return;
+
+    if(norm(response.senderId)!==norm(context.targetHandle)){
+      state.pending.delete(key);
+      ctx.branch.senderId=response.senderId;
+      reject(new Error(C.SENDER));
+      return;
+    }
+
+    ctx.branch.senderId=response.senderId;
+    ctx.onDelta(response.content || '');
+
+    if(result.status==='complete' || response.status==='complete'){
+      state.pending.delete(key);
+      resolve({
+        content:response.content || '',
+        usage:null,
+        providerModel:response.senderId || null,
+        finishReason:'complete',
+        upstreamMs:null,
+        simulated:false
+      });
+    }
+  });
+
+  state.poeRegistered=true;
+}
+
+/* ------------------------------------------------------- transport wiring */
+
+function transportById(transportId){
+  return TRANSPORTS[transportId] || null;
+}
+
+async function resolveTransport({announce=true}={}){
+  const requested=config.transport;
+  const order=requested==='auto' ? ['poe','relay','direct','offline'] : [requested];
+  const detected={};
+  let chosen=null;
+
+  for(const transportId of order){
+    const transport=TRANSPORTS[transportId];
+    if(!transport) continue;
+
+    const probe=await transport.probe();
+    detected[transportId]=probe;
+
+    if(probe.ok && !chosen) chosen=transport;
+    if(requested!=='auto') break;
+  }
+
+  if(!chosen && requested!=='auto'){
+    chosen=TRANSPORTS[requested] || TRANSPORTS.offline;
+  }
+
+  state.detected=detected;
+  state.transport=chosen || TRANSPORTS.offline;
+  state.transportId=state.transport.id;
+
+  const probe=detected[state.transportId];
+  const usable=state.transportId==='offline' ? true : Boolean(probe?.ok);
+  const label=`${state.transport.label.toUpperCase()}${usable ? '' : ' · NOT READY'}`;
+
+  $('#runtimeText').textContent=`${label} · ${platformLabel()}`;
+  $('#transportBadge').textContent=state.transportId.toUpperCase();
+  $('#transportBadge').className=`badge ${state.transportId==='offline' ? 'sim' : (usable ? 'ok' : 'err')}`;
+  $('#runtimeDot').className=`dot ${state.transportId==='offline' ? 'sim' : (usable ? 'ok' : '')}`;
+  $('#transportNote').textContent=state.transport.note+(probe?.detail ? ` (probe: ${probe.detail})` : '');
+  $('#handleLabel').textContent=state.transport.identifier;
+
+  $$('.model input[type=text]').forEach(input => {
+    input.placeholder=state.transport.identifier.toLowerCase();
+  });
+
+  if(announce){
+    log(
+      `TRANSPORT ${state.transportId} · ${usable ? 'ready' : 'not ready'} · ${probe?.detail || ''}`,
+      usable ? (state.transportId==='offline' ? 'warn' : 'success') : 'error'
+    );
+  }
+
+  renderFieldMatrix();
+  return state.transport;
+}
+
+/* ------------------------------------------------------------- model rows */
+
+function addModelRow(identifier='',checked=true){
+  const node=document.createElement('div');
+  node.className='model';
+  node.dataset.id=`model_${id()}`;
+
+  node.innerHTML=`
+    <input type="checkbox" ${checked?'checked':''} aria-label="Activate model">
+    <input type="text" value="${esc(identifier)}" placeholder="${esc((state.transport?.identifier || 'model identifier').toLowerCase())}">
+    <span class="badge">READY</span>
+    <button class="btn danger remove">Remove</button>
+  `;
+
+  node.querySelector('.remove').onclick=() => {
+    if(state.activeRun){ toast(C.RUN_ACTIVE,'error'); return; }
+    node.remove();
+    renderResults(null,true);
+  };
+
+  node.querySelector('[type=text]').oninput=() => renderResults(null,true);
+  node.querySelector('[type=checkbox]').onchange=() => renderResults(null,true);
+
+  $('#modelList').append(node);
+  renderResults(null,true);
+  return node;
+}
+
+function seedModelRows(){
+  $('#modelList').innerHTML='';
+  (DEFAULT_IDS[state.transportId] || DEFAULT_IDS.offline).forEach(value => addModelRow(value,true));
+}
+
+function selectedModels(){
+  return $$('.model')
+    .filter(node => node.querySelector('[type=checkbox]').checked)
+    .map(node => ({
+      id:node.dataset.id,
+      handle:node.querySelector('[type=text]').value.trim(),
+      node
+    }))
+    .filter(model => model.handle);
+}
+
+function validateModels(models){
+  if(!models.length) throw new Error(C.NO_MODELS);
+
+  const pattern=state.transport?.pattern || /^[A-Za-z0-9._:\/-]{2,120}$/;
+  const seen=new Set();
+
+  for(const model of models){
+    if(!pattern.test(model.handle)){
+      throw new Error(`${C.INVALID_ID}: ${model.handle || 'blank'}`);
+    }
+
+    const key=norm(model.handle);
+    if(seen.has(key)) throw new Error(`ERR_DUPLICATE_MODEL_IDENTIFIER: ${model.handle}`);
+    seen.add(key);
+  }
+}
+
+function setBadge(model,status,text){
+  if(!model?.node) return;
+  const badge=model.node.querySelector('.badge');
+  badge.className=`badge ${status}`;
+  badge.textContent=text;
+}
+
+/* --------------------------------------------------------------- branches */
+
+function makeBranch(run,model,index){
+  return {
+    branchId:`branch_${String(index+1).padStart(2,'0')}`,
+    runId:run.runId,
+    traceId:run.traceId,
+    modelRowId:model.id,
+    modelIdentifier:model.handle,
+    transport:run.transport,
+    simulated:run.transport==='offline',
+
+    status:'QUEUED',
+    queuedAt:iso(),
+    dispatchAt:null,
+    acceptedAt:null,
+    firstEventAt:null,
+    completedAt:null,
+
+    durationMs:null,
+    ttfbMs:null,
+    content:'',
+    contentChars:0,
+    errorCode:null,
+
+    senderId:null,
+    providerModel:null,
+    finishReason:null,
+
+    inputTokens:UNAVAIL,
+    outputTokens:UNAVAIL,
+    totalTokens:UNAVAIL,
+    tokenSource:UNAVAIL,
+    relayUpstreamMs:UNAVAIL,
+    providerComputeMs:UNAVAIL,
+    internalToolCalls:UNAVAIL,
+    modelFanOut:UNAVAIL,
+
+    timingSource:'client-observed (this page)',
+
+    _perf:null,
+    _settled:false,
+    _abort:null
+  };
+}
+
+function branchPrompt(run,index,handoff=''){
+  const base=`${APP.name} run ${run.runId}.
+
+Complete this user-supplied objective directly:
+
+${run.objective}
+
+State assumptions and evidence gaps.
+
+Do not invent sources, telemetry, traces, tool calls, or benchmark results.`;
+
+  if(run.strategy==='debate'){
+    return `${base}
+
+Assigned position: ${index%2
+      ? 'challenge the proposition and identify failure modes'
+      : 'defend the strongest viable form of the proposition'}.`;
+  }
+
+  if(run.strategy==='swarm'){
+    return `${base}
+
+Provide an independent angle. Do not claim awareness of other branches.`;
+  }
+
+  if(run.strategy==='waterfall'){
+    return `${base}
+
+Prior branch output follows. Critique and improve it without claiming it is external evidence:
+
+${handoff.slice(0,10000)}`;
+  }
+
+  return base;
+}
+
+function applyUsage(branch,usage){
+  if(!usage || typeof usage!=='object') return;
+
+  const input=usage.prompt_tokens ?? usage.input_tokens ?? usage.inputTokens;
+  const output=usage.completion_tokens ?? usage.output_tokens ?? usage.outputTokens;
+  const total=usage.total_tokens ?? usage.totalTokens ??
+    (Number.isFinite(input) && Number.isFinite(output) ? input+output : undefined);
+
+  if(Number.isFinite(input)) branch.inputTokens=input;
+  if(Number.isFinite(output)) branch.outputTokens=output;
+  if(Number.isFinite(total)) branch.totalTokens=total;
+
+  if(Number.isFinite(input) || Number.isFinite(output)){
+    branch.tokenSource='provider-reported via transport';
+  }
+}
+
+function settleBranch(run,branch,status,errorCode=null){
+  if(branch._settled) return;
+
+  branch._settled=true;
+  branch.status=status;
+  branch.errorCode=errorCode;
+  branch.completedAt=iso();
+  branch.durationMs=branch._perf===null ? null : Math.round(perf()-branch._perf);
+  branch.contentChars=branch.content.length;
+
+  run.active=Math.max(0,run.active-1);
+
+  const model=run.models.find(item => item.id===branch.modelRowId);
+
+  if(status==='COMPLETE'){
+    setBadge(model,branch.simulated ? 'sim' : 'ok',branch.simulated ? 'SIMULATED' : 'COMPLETE');
+  }else{
+    setBadge(model,'err','ERROR');
+  }
+
+  updateResult(branch);
+  renderTrace(run);
+}
+
+function dispatchBranch(run,model,index,handoff=''){
+  const branch=run.branches.get(model.id);
+  const transport=TRANSPORTS[run.transport];
+  const controller=new AbortController();
+  const abortHooks=[];
+
+  branch._abort=() => {
+    controller.abort();
+    abortHooks.forEach(hook => { try{ hook(); }catch{} });
+  };
+
+  branch.dispatchAt=iso();
+  branch._perf=perf();
+  branch.status='DISPATCHING';
+
+  run.active++;
+  run.peakActive=Math.max(run.peakActive,run.active);
+
+  setBadge(model,'run','SENDING');
+  updateResult(branch);
+  renderTrace(run);
+
+  const ctx={
+    run,
+    branch,
+    modelId:model.handle,
+    prompt:branchPrompt(run,index,handoff),
+    signal:controller.signal,
+    onAbort:hook => abortHooks.push(hook),
+    onAccepted:() => { branch.acceptedAt=branch.acceptedAt || iso(); },
+    onDelta:content => {
+      if(branch._settled) return;
+
+      branch.content=content;
+      branch.contentChars=content.length;
+
+      if(!branch.firstEventAt){
+        branch.firstEventAt=iso();
+        branch.ttfbMs=Math.round(perf()-branch._perf);
+      }
+
+      if(branch.status!=='STREAMING'){
+        branch.status='STREAMING';
+        setBadge(model,'run','STREAM');
+      }
+
+      updateResult(branch);
+    }
+  };
+
+  const timer=setTimeout(() => {
+    branch._abort();
+    settleBranch(run,branch,'ERROR',C.TIMEOUT);
+  },run.timeoutMs);
+
+  return transport.dispatch(ctx)
+    .then(result => {
+      clearTimeout(timer);
+      if(branch._settled) return branch;
+
+      branch.content=result?.content ?? branch.content;
+      branch.simulated=Boolean(result?.simulated) || branch.simulated;
+      branch.providerModel=result?.providerModel ?? branch.providerModel;
+      branch.finishReason=result?.finishReason ?? branch.finishReason;
+
+      if(Number.isFinite(result?.upstreamMs)) branch.relayUpstreamMs=result.upstreamMs;
+      applyUsage(branch,result?.usage);
+
+      settleBranch(run,branch,'COMPLETE');
+      return branch;
+    })
+    .catch(error => {
+      clearTimeout(timer);
+      const code=error?.name==='AbortError'
+        ? (run.cancelled ? C.CANCEL : C.TIMEOUT)
+        : (error?.message || C.REMOTE);
+
+      settleBranch(run,branch,'ERROR',code);
+      throw error;
+    });
+}
+
+/* -------------------------------------------------------------- run cycle */
+
+async function launch(){
+  if(state.activeRun){ toast(C.RUN_ACTIVE,'error'); return; }
+
+  const objective=$('#objective').value.trim();
+  const strategy=$('#strategy').value;
+
+  try{
+    if(!state.transport) await resolveTransport({announce:false});
+
+    const transportId=state.transportId;
+    const probe=state.detected[transportId];
+
+    if(transportId!=='offline' && !probe?.ok){
+      const recheck=await TRANSPORTS[transportId].probe();
+      state.detected[transportId]=recheck;
+      if(!recheck.ok) throw new Error(`${C.NO_TRANSPORT}: ${transportId} · ${recheck.detail}`);
+    }
+
+    if(!objective) throw new Error(C.EMPTY);
+
+    const models=selectedModels();
+    validateModels(models);
+
+    const run={
+      runId:id(),
+      traceId:id().replaceAll('-',''),
+      objective,
+      strategy,
+      transport:transportId,
+      platform:platformLabel(),
+      models,
+      branches:new Map(),
+      startedAt:iso(),
+      completedAt:null,
+      startPerf:perf(),
+      wallMs:null,
+      active:0,
+      peakActive:0,
+      cancelled:false,
+      timeoutMs:Number($('#timeout').value)
+    };
+
+    models.forEach((model,index) => run.branches.set(model.id,makeBranch(run,model,index)));
+
+    state.activeRun=run;
+    state.runs.set(run.runId,run);
+
+    $('#runBadge').textContent=`RUN ${run.runId.slice(0,8)}`;
+    $('#launch').disabled=true;
+    $('#cancel').disabled=false;
+
+    renderResults(run);
+    renderTrace(run);
+
+    log(`RUN_START ${run.runId} · ${transportId} · ${strategy} · ${models.length} branches`,'success');
+
+    if(strategy==='waterfall'){
+      let handoff='';
+
+      for(let index=0;index<models.length;index++){
+        if(run.cancelled) break;
+
+        try{
+          const branch=await dispatchBranch(run,models[index],index,handoff);
+          handoff=branch.content;
+        }catch{
+          handoff='PRIOR BRANCH FAILED; no handoff evidence available.';
+        }
+      }
+    }else{
+      await Promise.allSettled(models.map((model,index) => dispatchBranch(run,model,index)));
+    }
+
+    finishRun(run);
+  }catch(error){
+    toast(error.message,'error');
+    log(error.message,'error');
+    if(state.activeRun) finishRun(state.activeRun);
+  }
+}
+
+function finishRun(run){
+  if(run.completedAt) return;
+
+  run.completedAt=iso();
+  run.wallMs=Math.round(perf()-run.startPerf);
+
+  state.lastRun=run;
+  state.activeRun=null;
+  state.session.push(runReceipt(run));
+
+  $('#launch').disabled=false;
+  $('#cancel').disabled=true;
+
+  renderTrace(run);
+  renderSession();
+
+  const complete=[...run.branches.values()].filter(branch => branch.status==='COMPLETE').length;
+
+  log(
+    `RUN_END ${run.runId} · ${complete}/${run.models.length} complete · wall ${run.wallMs}ms`,
+    complete ? 'success' : 'error'
+  );
+}
+
+function cancelRun(){
+  const run=state.activeRun;
+  if(!run) return;
+
+  run.cancelled=true;
+
+  for(const branch of run.branches.values()){
+    if(!branch._settled && branch.dispatchAt){
+      branch._abort?.();
+      settleBranch(run,branch,'ERROR',C.CANCEL);
+    }
+  }
+
+  finishRun(run);
+}
+
+/* -------------------------------------------------------------- receipts */
+
+function publicBranch(branch){
+  const {_perf,_settled,_abort,...clean}=branch;
+  return clean;
+}
+
+function runReceipt(run){
+  const transport=TRANSPORTS[run.transport];
+
+  return {
+    schema:APP.traceSchema,
+    app:`${APP.name} ${APP.version}`,
+    runId:run.runId,
+    traceId:run.traceId,
+    objective:run.objective,
+    strategy:run.strategy,
+    transport:run.transport,
+    transportLabel:transport?.label || run.transport,
+    hostPlatform:`${run.platform} (heuristic label)`,
+    relayVersion:run.transport==='relay' ? (state.relay.info?.version || UNAVAIL) : UNAVAIL,
+    simulated:run.transport==='offline',
+    startedAt:run.startedAt,
+    completedAt:run.completedAt,
+    wallMs:run.wallMs,
+    peakActive:run.peakActive,
+    scope:'Arena-controlled branches only; timings measured in the browser',
+    unavailable:[
+      'internal tool calls',
+      'model-side fan-out',
+      'provider compute time',
+      ...(transport?.reportsUsage ? [] : ['provider token counts'])
+    ],
+    branches:[...run.branches.values()].map(publicBranch)
+  };
+}
+
+function download(name,data){
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const anchor=document.createElement('a');
+
+  anchor.href=URL.createObjectURL(blob);
+  anchor.download=name;
+  anchor.click();
+
+  setTimeout(() => URL.revokeObjectURL(anchor.href),1000);
+}
+
+/* -------------------------------------------------------------- rendering */
+
+function switchPanel(panelId){
+  $$('.panel').forEach(panel => panel.classList.toggle('active',panel.id===panelId));
+  $$('nav button').forEach(button => button.classList.toggle('active',button.dataset.panel===panelId));
+}
+
+function initNav(){
+  PANELS.forEach(([panelId,label],index) => {
+    const button=document.createElement('button');
+    button.dataset.panel=panelId;
+    button.className=index ? '' : 'active';
+    button.textContent=`${label} ${index+1}`;
+    button.onclick=() => switchPanel(panelId);
+    $('#nav').append(button);
+  });
+
+  addEventListener('keydown',event => {
+    if(!/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) && /^[1-6]$/.test(event.key)){
+      switchPanel(PANELS[Number(event.key)-1][0]);
+    }
+  });
+}
+
+function renderResults(run,configOnly=false){
+  if(run===undefined) run=state.activeRun || state.lastRun;
+
+  const box=$('#results');
+  box.innerHTML='';
+
+  const models=configOnly ? selectedModels() : (run?.models || selectedModels());
+
+  if(!models.length){
+    box.innerHTML='<div class="empty">Add and select at least one model identifier.</div>';
+    return;
+  }
+
+  models.forEach(model => {
+    const branch=run?.branches?.get(model.id);
+    const node=document.createElement('article');
+
+    node.className=`result${branch?.simulated ? ' simulated' : ''}`;
+    node.dataset.result=model.id;
+
+    node.innerHTML=`
+      <div class="rhead">
+        <b>${esc(model.handle)}</b>
+        <span>${esc(branch?.status || 'READY')}</span>
+      </div>
+      <div class="raw">${esc(branch?.content || 'Awaiting run...')}</div>
+    `;
+
+    box.append(node);
+  });
+}
+
+function updateResult(branch){
+  const node=$(`[data-result="${branch.modelRowId}"]`);
+  if(!node) return;
+
+  node.classList.toggle('simulated',Boolean(branch.simulated));
+  node.querySelector('.rhead span').textContent=
+    branch.simulated && branch.status==='COMPLETE' ? 'COMPLETE · SIMULATED' : branch.status;
+  node.querySelector('.raw').textContent=branch.content || branch.errorCode || '';
+}
+
+function renderTrace(run=state.activeRun || state.lastRun){
+  if(!run) return;
+
+  const branches=[...run.branches.values()];
+  const complete=branches.filter(branch => branch.status==='COMPLETE').length;
+  const failed=branches.filter(branch => branch.status==='ERROR').length;
+
+  $('#mLaunched').textContent=branches.filter(branch => branch.dispatchAt).length;
+  $('#mComplete').textContent=complete;
+  $('#mFailed').textContent=failed;
+  $('#mPeak').textContent=run.peakActive;
+  $('#mWall').textContent=run.wallMs ?? Math.round(perf()-run.startPerf);
+  $('#mYield').textContent=branches.length ? `${Math.round(complete/branches.length*100)}%` : '—';
+
+  $('#traceTable').innerHTML=`
+    <table>
+      <thead>
+        <tr>
+          <th>BRANCH</th><th>IDENTIFIER</th><th>TRANSPORT</th><th>STATUS</th>
+          <th>DISPATCH</th><th>FIRST EVENT</th><th>COMPLETE</th>
+          <th>TTFB MS</th><th>DURATION MS</th><th>UPSTREAM MS</th>
+          <th>IN TOK</th><th>OUT TOK</th><th>CHARS</th><th>ERROR</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${branches.map(branch => `
+          <tr>
+            <td><code>${branch.branchId}</code></td>
+            <td>${esc(branch.modelIdentifier)}${branch.simulated ? ' <span class="badge sim">SIM</span>' : ''}</td>
+            <td>${esc(branch.transport)}</td>
+            <td>${branch.status}</td>
+            <td>${branch.dispatchAt || '—'}</td>
+            <td>${branch.firstEventAt || '—'}</td>
+            <td>${branch.completedAt || '—'}</td>
+            <td>${branch.ttfbMs ?? '—'}</td>
+            <td>${branch.durationMs ?? '—'}</td>
+            <td>${esc(branch.relayUpstreamMs)}</td>
+            <td>${esc(branch.inputTokens)}</td>
+            <td>${esc(branch.outputTokens)}</td>
+            <td>${branch.contentChars}</td>
+            <td>${esc(branch.errorCode || '—')}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+function renderFieldMatrix(){
+  const rows=[
+    ['client wall time / TTFB','observed','observed','observed','observed (simulated work)'],
+    ['response text','verbatim','verbatim','verbatim','SIMULATED, labelled'],
+    ['provider token counts',UNAVAIL,'when upstream returns usage','when endpoint returns usage',UNAVAIL],
+    ['upstream wall time (relay-measured)',UNAVAIL,'reported by relay',UNAVAIL,UNAVAIL],
+    ['provider compute time',UNAVAIL,UNAVAIL,UNAVAIL,UNAVAIL],
+    ['internal tool calls',UNAVAIL,UNAVAIL,UNAVAIL,UNAVAIL],
+    ['model-side fan-out',UNAVAIL,UNAVAIL,UNAVAIL,UNAVAIL]
+  ];
+
+  $('#fieldMatrix').innerHTML=`
+    <table>
+      <thead>
+        <tr><th>FIELD</th><th>POE</th><th>RELAY</th><th>DIRECT</th><th>OFFLINE</th></tr>
+      </thead>
+      <tbody>
+        ${rows.map(([field,...cells]) => `
+          <tr>
+            <td>${esc(field)}</td>
+            ${cells.map(cell => `<td>${esc(cell)}</td>`).join('')}
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+function renderSession(){
+  const box=$('#memoryList');
+
+  if(!state.session.length){
+    box.innerHTML='<div class="empty">No completed runs.</div>';
+    return;
+  }
+
+  box.innerHTML=state.session.map((receipt,index) => `
+    <div class="memory-item">
+      <div>
+        <b>${esc(receipt.runId)}</b>
+        <div>
+          ${esc(receipt.startedAt)} · ${esc(receipt.transport)}${receipt.simulated ? ' · SIMULATED' : ''} ·
+          ${esc(receipt.strategy)} ·
+          ${receipt.branches.filter(branch => branch.status==='COMPLETE').length}/${receipt.branches.length}
+          complete · ${receipt.wallMs}ms
+        </div>
+      </div>
+      <button class="btn" data-session-export="${index}">Export</button>
+    </div>
+  `).join('');
+
+  $$('[data-session-export]').forEach(button => {
+    button.onclick=() => {
+      const receipt=state.session[Number(button.dataset.sessionExport)];
+      download(`botcast-trace-${receipt.runId}.json`,receipt);
+    };
+  });
+}
+
+function renderOpen(){
+  const query=$('#owSearch').value.toLowerCase();
+  const filter=$('#owFilter').value;
+
+  const visible=OPEN_MODELS.filter(model => {
+    const searchable=[model.family,model.maker,model.checkpoint,model.license,...model.cap,...model.fit]
+      .join(' ').toLowerCase();
+
+    return (!query || searchable.includes(query)) &&
+      (filter==='all' || model.fit.includes(filter));
+  });
+
+  $('#owGrid').innerHTML=visible.map(model => `
+    <article class="ow-card ${model.selected?'selected':''}">
+      <div class="ow-head">
+        <input type="checkbox" data-ow-select="${model.id}" ${model.selected?'checked':''}
+               aria-label="Select ${esc(model.family)}">
+        <div>
+          <div class="ow-name">${esc(model.family)}</div>
+          <div class="ow-maker">${esc(model.maker)}</div>
+        </div>
+      </div>
+
+      <div class="ow-id">${esc(model.checkpoint)}</div>
+
+      <div class="tags">
+        <span class="tag">${esc(model.params)}</span>
+        <span class="tag">${esc(model.context)}</span>
+        <span class="tag">${esc(model.license)}</span>
+        ${model.cap.map(capability => `<span class="tag">${esc(capability)}</span>`).join('')}
+      </div>
+
+      <div class="fit">
+        ${['edge','laptop','server','cluster'].map(deploymentClass => `
+          <span class="${model.fit.includes(deploymentClass)?'on':''}">${deploymentClass}</span>
+        `).join('')}
+      </div>
+
+      <div class="ow-note">${esc(model.note)}</div>
+
+      <label class="label">EXACT IDENTIFIER FOR YOUR TRANSPORT</label>
+
+      <div class="ow-handle">
+        <input data-ow-handle="${model.id}" value="${esc(model.handle)}" placeholder="Required; copy from your host">
+        <button class="btn" data-ow-copy="${model.id}" title="Use the Hugging Face checkpoint id">Use ckpt</button>
+        <button class="btn" data-ow-add="${model.id}">Add</button>
+      </div>
+    </article>
+  `).join('') || '<div class="empty">No matching entries.</div>';
+
+  $$('[data-ow-select]').forEach(input => {
+    input.onchange=() => {
+      const model=OPEN_MODELS.find(item => item.id===input.dataset.owSelect);
+      model.selected=input.checked;
+      renderOpen();
+    };
+  });
+
+  $$('[data-ow-handle]').forEach(input => {
+    input.oninput=() => {
+      const model=OPEN_MODELS.find(item => item.id===input.dataset.owHandle);
+      model.handle=input.value.trim();
+    };
+  });
+
+  $$('[data-ow-copy]').forEach(button => {
+    button.onclick=() => {
+      const model=OPEN_MODELS.find(item => item.id===button.dataset.owCopy);
+
+      if(state.transportId==='poe'){
+        toast('ERR_CHECKPOINT_IS_NOT_A_POE_HANDLE: paste the exact Poe bot handle','error');
+        return;
+      }
+
+      model.handle=model.checkpoint;
+      renderOpen();
+    };
+  });
+
+  $$('[data-ow-add]').forEach(button => {
+    button.onclick=() => {
+      const model=OPEN_MODELS.find(item => item.id===button.dataset.owAdd);
+      addOpenToArena(model);
+    };
+  });
+}
+
+function addOpenToArena(model){
+  if(!model.handle){
+    toast(`${C.ID_REQUIRED}: ${model.family}`,'error');
+    return null;
+  }
+
+  const pattern=state.transport?.pattern || /^[A-Za-z0-9._:\/-]{2,120}$/;
+
+  if(!pattern.test(model.handle)){
+    toast(`${C.INVALID_ID}: ${model.handle}`,'error');
+    return null;
+  }
+
+  const existing=$$('.model').find(node =>
+    norm(node.querySelector('[type=text]').value)===norm(model.handle));
+
+  if(existing){
+    existing.querySelector('[type=checkbox]').checked=true;
+    renderResults(null,true);
+    return existing;
+  }
+
+  return addModelRow(model.handle,true);
+}
+
+function configureOpen(){
+  const chosen=OPEN_MODELS.filter(model => model.selected);
+  const missing=chosen.filter(model => !model.handle);
+
+  if(chosen.length<2){ toast('ERR_SELECT_AT_LEAST_TWO_MODELS','error'); return; }
+
+  if(missing.length){
+    toast(`${C.ID_REQUIRED}: ${missing.map(model => model.family).join(', ')}`,'error');
+    return;
+  }
+
+  $$('.model [type=checkbox]').forEach(input => input.checked=false);
+
+  for(const model of chosen){
+    addOpenToArena(model)?.querySelector('[type=checkbox]')?.setAttribute('checked','checked');
+    const row=$$('.model').find(node =>
+      norm(node.querySelector('[type=text]').value)===norm(model.handle));
+    if(row) row.querySelector('[type=checkbox]').checked=true;
+  }
+
+  switchPanel('arena');
+  renderResults(null,true);
+  toast('Identifiers configured. Enter the real task and run.','success');
+}
+
+function renderDeploy(){
+  $('#deployGrid').innerHTML=DEPLOY_TARGETS.map(target => `
+    <article class="deploy-card">
+      <h3>${esc(target.host)}</h3>
+      <div class="ow-note">${esc(target.mode)}</div>
+      <ol class="steps">${target.steps.map(step => `<li>${step}</li>`).join('')}</ol>
+      <pre class="cmd">${esc(target.cmd)}</pre>
+    </article>
+  `).join('');
+}
+
+/* ------------------------------------------------------------ control audit */
+
+function audit(){
+  const run=state.activeRun || state.lastRun;
+  const transport=state.transport;
+  const probe=state.detected[state.transportId];
+
+  const tests=[
+    ['Transport bound',
+      Boolean(transport),
+      'No transport resolved'],
+
+    ['Transport ready',
+      state.transportId==='offline' || Boolean(probe?.ok),
+      `Selected transport not ready: ${probe?.detail || 'unknown'}`],
+
+    ['No opaque external scripts',
+      $$('script[src]').length===0,
+      'External script dependency detected'],
+
+    ['No external stylesheets or fonts',
+      $$('link[rel=stylesheet],link[rel=preconnect]').length===0,
+      'External style dependency detected'],
+
+    ['Selected identifiers valid for transport',
+      (() => { try{ validateModels(selectedModels()); return true; }catch{ return false; } })(),
+      'Missing, duplicate, or invalid identifiers'],
+
+    ['No synthetic scoring surface',
+      (() => {
+        // Rendered text only: the audit must not match its own source.
+        const text=(document.body.innerText || '').toLowerCase();
+        return ['hallucination score','confidence score','quality rating','model rank']
+          .every(needle => !text.includes(needle));
+      })(),
+      'Synthetic score surface detected'],
+
+    ['Secrets never persisted',
+      (() => {
+        try{
+          const stored=[...Object.keys(localStorage||{}),...Object.keys(sessionStorage||{})];
+          return stored.every(key => !/key|token|secret/i.test(key));
+        }catch{ return true; }
+      })(),
+      'A key-like value is present in browser storage'],
+
+    ['Simulated output labelled',
+      !run || [...run.branches.values()].every(branch =>
+        !branch.simulated || branch.content==='' || branch.content.includes('SIMULATED')),
+      'Simulated branch content is not labelled'],
+
+    ['Trace branch completeness',
+      !run || [...run.branches.values()].every(branch =>
+        branch.branchId && branch.traceId && branch.queuedAt && branch.transport),
+      'Malformed branch receipt'],
+
+    ['Unsupported metrics left UNAVAILABLE',
+      !run || [...run.branches.values()].every(branch =>
+        branch.modelFanOut===UNAVAIL &&
+        branch.internalToolCalls===UNAVAIL &&
+        branch.providerComputeMs===UNAVAIL),
+      'Unsupported internal metric populated'],
+
+    ['Token counts only when provider-reported',
+      !run || [...run.branches.values()].every(branch =>
+        branch.inputTokens===UNAVAIL || branch.tokenSource!==UNAVAIL),
+      'Token count present without a reported source']
+  ];
+
+  $('#auditResults').innerHTML=tests.map(([name,passed,detail]) => `
+    <div class="control ${passed?'':'fail'}">
+      <i>${passed?'✓':'!'}</i>
+      <div>${esc(name)}<small>${passed?'PASS':esc(detail)}</small></div>
+      <span class="badge ${passed?'ok':'err'}">${passed?'PASS':'FAIL'}</span>
+    </div>
+  `).join('');
+
+  const passed=tests.every(test => test[1]);
+  toast(passed ? 'Control audit passed' : 'Control audit found failures',passed ? 'success' : 'error');
+}
+
+/* -------------------------------------------------------------- bootstrap */
+
+function readUrlConfig(){
+  const params=new URLSearchParams(location.search);
+  const hash=new URLSearchParams(location.hash.replace(/^#/,''));
+  const get=name => params.get(name) ?? hash.get(name);
+
+  const transport=get('transport');
+  if(transport && TRANSPORTS[transport]) config.transport=transport;
+
+  const relay=get('relay');
+  if(relay) config.relayBase=trimBase(relay);
+
+  const base=get('base');
+  if(base) config.directBase=trimBase(base);
+}
+
+function syncTransportInputs(){
+  $('#transport').value=config.transport;
+  $('#relayBase').value=config.relayBase;
+  $('#directBase').value=config.directBase;
+
+  const showRelay=config.transport==='relay' ||
+    (config.transport==='auto' && state.transportId==='relay');
+  const showDirect=config.transport==='direct' ||
+    (config.transport==='auto' && state.transportId==='direct');
+
+  $('#relayCfg').hidden=!showRelay;
+  $('#directCfg').hidden=!showDirect;
+}
+
+function bind(){
+  initNav();
+  renderOpen();
+  renderSession();
+  renderDeploy();
+  renderFieldMatrix();
+
+  $('#addModel').onclick=() => addModelRow('',true);
+  $('#launch').onclick=() => launch();
+  $('#cancel').onclick=cancelRun;
+  $('#clearLog').onclick=() => $('#eventLog').innerHTML='';
+
+  $('#transport').onchange=async event => {
+    if(state.activeRun){
+      toast(C.RUN_ACTIVE,'error');
+      event.target.value=config.transport;
+      return;
+    }
+
+    const previous=state.transportId;
+    config.transport=event.target.value;
+
+    syncTransportInputs();
+    await resolveTransport();
+    syncTransportInputs();
+
+    if(state.transportId!==previous){
+      const rows=$$('.model [type=text]').map(input => input.value.trim()).filter(Boolean);
+      const defaults=DEFAULT_IDS[previous] || [];
+      const untouched=rows.length===defaults.length &&
+        rows.every((value,index) => value===defaults[index]);
+
+      if(untouched) seedModelRows();
+      else toast(`Transport is now ${state.transportId}. Check that your identifiers are valid there.`,'info');
+    }
+
+    renderResults(null,true);
+  };
+
+  $('#relayBase').onchange=event => { config.relayBase=trimBase(event.target.value); };
+
+  $('#relayProbe').onclick=async () => {
+    config.relayBase=trimBase($('#relayBase').value);
+    const probe=await TRANSPORTS.relay.probe();
+    state.detected.relay=probe;
+
+    log(`RELAY_PROBE ${TRANSPORTS.relay.base() || '(none)'} · ${probe.detail}`,probe.ok?'success':'error');
+    toast(probe.ok ? `Relay reachable: ${probe.detail}` : `Relay unreachable: ${probe.detail}`,probe.ok?'success':'error');
+
+    if(probe.ok && (config.transport==='relay' || config.transport==='auto')) await resolveTransport({announce:false});
+  };
+
+  $('#directBase').onchange=event => { config.directBase=trimBase(event.target.value); };
+  $('#directKey').oninput=event => { config.directKey=event.target.value; };
+  $('#timeout').onchange=event => { config.timeoutMs=Number(event.target.value); };
+
+  $('#exportTrace').onclick=() => {
+    const run=state.activeRun || state.lastRun;
+    if(!run){ toast('ERR_NO_TRACE','error'); return; }
+    download(`botcast-trace-${run.runId}.json`,runReceipt(run));
+  };
+
+  $('#exportSession').onclick=() => download(`botcast-session-${Date.now()}.json`,{
+    schema:APP.sessionSchema,
+    app:`${APP.name} ${APP.version}`,
+    exportedAt:iso(),
+    hostPlatform:`${platformLabel()} (heuristic label)`,
+    runs:state.session
+  });
+
+  $('#clearSession').onclick=() => { state.session=[]; renderSession(); };
+
+  $('#owSearch').oninput=renderOpen;
+  $('#owFilter').onchange=renderOpen;
+
+  $('#selectLocal').onclick=() => {
+    OPEN_MODELS.forEach(model => {
+      model.selected=['qwen3_8b','deepseek7b','gemma4'].includes(model.id);
+    });
+    renderOpen();
+  };
+
+  $('#clearOpen').onclick=() => {
+    OPEN_MODELS.forEach(model => { model.selected=false; });
+    renderOpen();
+  };
+
+  $('#configureOpen').onclick=configureOpen;
+  $('#runAudit').onclick=audit;
+}
+
+document.addEventListener('DOMContentLoaded',async () => {
+  readUrlConfig();
+  bind();
+  syncTransportInputs();
+
+  await resolveTransport();
+
+  syncTransportInputs();
+  seedModelRows();
+
+  if(state.transportId==='offline'){
+    log('No live transport detected. Offline transport active: output is SIMULATED and labelled as such.','warn');
+  }
+});
+})();
+</script>
+</body>
+</html>
