@@ -678,6 +678,14 @@ async def control_plane_status():
 
 app.include_router(api)
 
+# Optional BotCast Arena relay (botcast-arena/). Off unless explicitly enabled,
+# so the control plane behaves identically when the flag is absent.
+if os.environ.get("ARENA_RELAY_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}:
+    from arena_relay import router as arena_router
+
+    app.include_router(arena_router)
+    log.info("BotCast Arena relay mounted at /api/arena")
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
