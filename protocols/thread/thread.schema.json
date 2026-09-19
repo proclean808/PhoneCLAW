@@ -1,0 +1,121 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "platformula.thread/v1",
+  "title": "Platformula normalized thread",
+  "type": "object",
+  "required": ["schema", "thread_id", "provider", "messages", "provenance"],
+  "properties": {
+    "schema": { "const": "platformula.thread/v1" },
+    "thread_id": { "type": "string", "pattern": "^th_[0-9a-f]{16}$" },
+    "provider": { "type": "string", "minLength": 1 },
+    "provider_thread_id": { "type": ["string", "null"] },
+    "title": { "type": ["string", "null"] },
+    "created_at": { "type": ["string", "null"] },
+    "updated_at": { "type": ["string", "null"] },
+    "project": {
+      "type": ["object", "null"],
+      "properties": {
+        "id": { "type": ["string", "null"] },
+        "name": { "type": ["string", "null"] }
+      }
+    },
+    "messages": { "type": "array", "items": { "$ref": "#/definitions/message" } },
+    "files": { "type": "array", "items": { "$ref": "#/definitions/file" } },
+    "artifacts": { "type": "array", "items": { "$ref": "#/definitions/artifact" } },
+    "urls": { "type": "array", "items": { "$ref": "#/definitions/discovery" } },
+    "citations": { "type": "array", "items": { "$ref": "#/definitions/citation" } },
+    "web_sources": { "type": "array", "items": { "$ref": "#/definitions/citation" } },
+    "counts": { "type": "object" },
+    "provenance": { "$ref": "#/definitions/provenance" }
+  },
+  "definitions": {
+    "provenance": {
+      "type": "object",
+      "required": ["source_file", "source_sha256", "extracted_at", "extractor", "extractor_version"],
+      "properties": {
+        "source_file": { "type": "string" },
+        "source_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "source_member": { "type": ["string", "null"] },
+        "source_pointer": { "type": ["string", "null"] },
+        "provider": { "type": ["string", "null"] },
+        "extracted_at": { "type": "string" },
+        "extractor": { "type": "string" },
+        "extractor_version": { "type": "string" },
+        "donor_id": { "type": ["string", "null"] }
+      }
+    },
+    "message": {
+      "type": "object",
+      "required": ["message_id", "index", "role", "provenance"],
+      "properties": {
+        "message_id": { "type": "string" },
+        "provider_message_id": { "type": ["string", "null"] },
+        "index": { "type": "integer", "minimum": 0 },
+        "role": { "type": "string" },
+        "author": { "type": ["string", "null"] },
+        "model": { "type": ["string", "null"] },
+        "created_at": { "type": ["string", "null"] },
+        "text": { "type": "string" },
+        "text_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "urls": { "type": "array", "items": { "type": "string" } },
+        "citations": { "type": "array" },
+        "files": { "type": "array" },
+        "artifacts": { "type": "array" },
+        "provenance": { "$ref": "#/definitions/provenance" }
+      }
+    },
+    "file": {
+      "type": "object",
+      "required": ["file_id", "name", "provenance"],
+      "properties": {
+        "file_id": { "type": "string" },
+        "name": { "type": ["string", "null"] },
+        "mime": { "type": ["string", "null"] },
+        "size": { "type": ["integer", "null"] },
+        "content_sha256": { "type": ["string", "null"] },
+        "stored_path": { "type": ["string", "null"] },
+        "message_id": { "type": ["string", "null"] },
+        "provenance": { "$ref": "#/definitions/provenance" }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "required": ["artifact_id", "kind", "content_sha256", "provenance"],
+      "properties": {
+        "artifact_id": { "type": "string" },
+        "kind": { "type": "string" },
+        "language": { "type": ["string", "null"] },
+        "title": { "type": ["string", "null"] },
+        "size": { "type": "integer" },
+        "content_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "stored_path": { "type": ["string", "null"] },
+        "message_id": { "type": ["string", "null"] },
+        "provenance": { "$ref": "#/definitions/provenance" }
+      }
+    },
+    "discovery": {
+      "type": "object",
+      "required": ["url", "canonical_url", "discovered_from"],
+      "properties": {
+        "url": { "type": "string" },
+        "canonical_url": { "type": "string" },
+        "message_id": { "type": ["string", "null"] },
+        "discovered_from": { "type": "string" },
+        "pointer": { "type": ["string", "null"] }
+      }
+    },
+    "citation": {
+      "type": "object",
+      "required": ["url", "canonical_url", "discovered_from"],
+      "properties": {
+        "url": { "type": "string" },
+        "canonical_url": { "type": "string" },
+        "title": { "type": ["string", "null"] },
+        "snippet": { "type": ["string", "null"] },
+        "message_id": { "type": ["string", "null"] },
+        "discovered_from": { "type": "string" },
+        "pointer": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

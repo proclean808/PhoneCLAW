@@ -1,0 +1,30 @@
+[
+  {
+    "uuid": "conv-anthropic-0001",
+    "name": "PiecePipe chain rules",
+    "created_at": "2026-02-01T10:00:00Z",
+    "updated_at": "2026-02-01T10:30:00Z",
+    "project_uuid": "proj-002",
+    "project_name": "Platformula",
+    "chat_messages": [
+      {
+        "uuid": "am-1",
+        "sender": "human",
+        "created_at": "2026-02-01T10:00:01Z",
+        "text": "Chain rule reference: https://sqlite.org/fasterthanfs.html and https://en.wikipedia.org/wiki/Merkle_tree",
+        "attachments": [
+          { "file_name": "notes.md", "file_size": 22, "file_type": "text/markdown", "extracted_content": "# notes\nchain the pieces\n" }
+        ]
+      },
+      {
+        "uuid": "am-2",
+        "sender": "assistant",
+        "created_at": "2026-02-01T10:00:09Z",
+        "text": "Use a prev-hash chain.\n\n```python\nimport hashlib\ndef step(prev, piece):\n    return hashlib.sha256((prev + ':' + piece).encode()).hexdigest()\n```\n",
+        "citations": [
+          { "url": "https://en.wikipedia.org/wiki/Merkle_tree", "title": "Merkle tree" }
+        ]
+      }
+    ]
+  }
+]

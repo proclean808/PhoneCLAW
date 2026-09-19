@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "platformula.discovery-edge/v1",
+  "title": "Append-only discovery edge (sources/urls.jsonl, sources/citations.jsonl)",
+  "type": "object",
+  "required": [
+    "schema", "edge_id", "url", "canonical_url", "provider", "thread", "source",
+    "discovered_at", "discovered_from", "opened", "captured", "content_hash", "status"
+  ],
+  "properties": {
+    "schema": { "const": "platformula.discovery-edge/v1" },
+    "edge_id": { "type": "string", "pattern": "^edge_[0-9a-f]{16}$" },
+    "source_id": { "type": "string", "pattern": "^src_[0-9a-f]{16}$" },
+    "url": { "type": "string" },
+    "canonical_url": { "type": "string" },
+    "provider": { "type": "string" },
+    "thread": { "type": ["string", "null"] },
+    "source": { "type": ["string", "null"] },
+    "message": { "type": ["string", "null"] },
+    "discovered_at": { "type": "string" },
+    "discovered_from": { "type": "string" },
+    "pointer": { "type": ["string", "null"] },
+    "kind": { "enum": ["url", "citation", "web_source"] },
+    "title": { "type": ["string", "null"] },
+    "snippet": { "type": ["string", "null"] },
+    "opened": { "type": "boolean" },
+    "captured": { "type": "boolean" },
+    "content_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "content_hash_kind": { "enum": ["canonical_url_sha256", "body_sha256"] },
+    "status": { "enum": ["discovered", "opened", "captured", "failed", "skipped"] },
+    "source_file_sha256": { "type": ["string", "null"] }
+  }
+}

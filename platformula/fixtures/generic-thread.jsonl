@@ -1,0 +1,2 @@
+{"conversation_id":"gen-1","title":"Generic export","messages":[{"role":"user","content":"ref https://example.org/a","id":"g1"},{"role":"assistant","content":"ok, also https://example.org/a?utm_campaign=x","id":"g2"}]}
+{"conversation_id":"gen-2","title":"Second generic","messages":[{"role":"user","content":"nothing here","id":"g3"}]}
