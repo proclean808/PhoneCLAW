@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "piecepipe.manifest/v1",
+  "title": "PiecePipe pipe manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "pipe_id", "created_at", "chain_algorithm", "piece_algorithm",
+    "genesis", "piece_size", "piece_count", "source", "pieces", "final_chain_hash", "provenance"
+  ],
+  "properties": {
+    "schema": { "const": "piecepipe.manifest/v1" },
+    "pipe_id": { "type": "string", "pattern": "^pipe_[0-9a-f]{16}$" },
+    "created_at": { "type": "string" },
+    "label": { "type": ["string", "null"] },
+    "chain_algorithm": { "const": "sha256-prev-chain/v1" },
+    "piece_algorithm": { "const": "sha256" },
+    "genesis": { "type": "string", "pattern": "^0{64}$" },
+    "piece_size": { "type": "integer", "minimum": 1 },
+    "piece_count": { "type": "integer", "minimum": 0 },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "size", "sha256"],
+      "properties": {
+        "name": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "origin_path": { "type": ["string", "null"] },
+        "mime": { "type": ["string", "null"] }
+      }
+    },
+    "pieces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["index", "path", "size", "sha256", "prev_hash", "chain_hash"],
+        "properties": {
+          "index": { "type": "integer", "minimum": 0 },
+          "path": { "type": "string", "pattern": "^pieces/[0-9]{6}\\.piece$" },
+          "size": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "prev_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "chain_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
+    "final_chain_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "provenance": {
+      "type": "object",
+      "required": ["packed_at", "packer", "packer_version"],
+      "properties": {
+        "packed_at": { "type": "string" },
+        "packer": { "type": "string" },
+        "packer_version": { "type": "string" },
+        "host": { "type": ["string", "null"] },
+        "work_thread_id": { "type": ["string", "null"] },
+        "donor_id": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

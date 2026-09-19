@@ -1,0 +1,94 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "threadlocker.workthread/v1",
+  "title": "ThreadLocker canonical work thread",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "work_thread_id", "title", "status", "created_at", "updated_at", "invariant", "layers", "lock"],
+  "properties": {
+    "schema": { "const": "threadlocker.workthread/v1" },
+    "work_thread_id": { "type": "string", "pattern": "^wt_[0-9a-f]{16}$" },
+    "title": { "type": "string", "minLength": 1 },
+    "status": { "enum": ["open", "locked", "closed"] },
+    "created_at": { "type": "string" },
+    "updated_at": { "type": "string" },
+    "invariant": { "const": "MODEL SESSION != WORK THREAD != EXECUTION CONTEXT != CANONICAL STATE" },
+    "layers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_sessions", "execution_contexts", "canonical_state"],
+      "properties": {
+        "model_sessions": { "type": "array", "items": { "$ref": "#/definitions/model_session" } },
+        "execution_contexts": { "type": "array", "items": { "$ref": "#/definitions/execution_context" } },
+        "canonical_state": { "$ref": "#/definitions/canonical_state" }
+      }
+    },
+    "lock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["locked", "state_hash"],
+      "properties": {
+        "locked": { "type": "boolean" },
+        "locked_at": { "type": ["string", "null"] },
+        "state_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    }
+  },
+  "definitions": {
+    "model_session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_session_id", "provider", "observed_at"],
+      "properties": {
+        "model_session_id": { "type": "string", "pattern": "^ms_[0-9a-f]{16}$" },
+        "provider": { "type": "string", "minLength": 1 },
+        "provider_session_ref": { "type": ["string", "null"] },
+        "provider_thread_id": { "type": ["string", "null"] },
+        "thread_ref": { "type": ["string", "null"] },
+        "model": { "type": ["string", "null"] },
+        "observed_at": { "type": "string" },
+        "note": { "type": ["string", "null"] }
+      }
+    },
+    "execution_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["execution_context_id", "kind", "started_at"],
+      "properties": {
+        "execution_context_id": { "type": "string", "pattern": "^ec_[0-9a-f]{16}$" },
+        "kind": { "enum": ["shell", "ci", "device", "sandbox", "container", "other"] },
+        "host": { "type": ["string", "null"] },
+        "cwd": { "type": ["string", "null"] },
+        "started_at": { "type": "string" },
+        "ended_at": { "type": ["string", "null"] },
+        "note": { "type": ["string", "null"] }
+      }
+    },
+    "canonical_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state_id", "version", "updated_at", "facts", "artifacts", "sources"],
+      "properties": {
+        "state_id": { "type": "string", "pattern": "^cs_[0-9a-f]{16}$" },
+        "version": { "type": "integer", "minimum": 0 },
+        "updated_at": { "type": "string" },
+        "facts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "value", "asserted_at"],
+            "properties": {
+              "key": { "type": "string", "minLength": 1 },
+              "value": {},
+              "asserted_at": { "type": "string" },
+              "evidence": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "artifacts": { "type": "array", "items": { "type": "string" } },
+        "sources": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

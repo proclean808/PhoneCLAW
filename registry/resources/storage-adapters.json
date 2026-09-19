@@ -1,0 +1,68 @@
+{
+  "schema": "platformula.resource-registry/v1",
+  "kind": "storage",
+  "generated_by": "hand-authored contract",
+  "updated_at": null,
+  "resources": [
+    {
+      "id": "storage.local_fs",
+      "name": "Local filesystem workspace",
+      "kind": "storage-adapter",
+      "status": "available",
+      "verified": false,
+      "verified_by": null,
+      "detect": { "env": ["PLATFORMULA_HOME"], "paths": ["~/Platformula"] },
+      "capabilities": ["read", "write", "list", "hash", "atomic_replace"],
+      "notes": "Default adapter. Verified at runtime by pla-status (write probe into state/)."
+    },
+    {
+      "id": "storage.obsidian_vault",
+      "name": "Obsidian vault (Android)",
+      "kind": "storage-adapter",
+      "status": "declared",
+      "verified": false,
+      "verified_by": null,
+      "detect": {
+        "env": ["OBSIDIAN_VAULT", "PLATFORMULA_OBSIDIAN_VAULT"],
+        "markers": [".obsidian/app.json", ".obsidian"],
+        "paths": [
+          "/storage/emulated/0/Obsidian",
+          "/storage/emulated/0/Documents/Obsidian",
+          "/sdcard/Obsidian",
+          "/sdcard/Documents/Obsidian",
+          "~/storage/shared/Obsidian",
+          "~/storage/shared/Documents/Obsidian",
+          "~/Obsidian"
+        ]
+      },
+      "capabilities": ["note_write", "note_read", "hash_verify"],
+      "notes": "Path is never assumed. Discovery only; blocked until a .obsidian marker is found."
+    },
+    {
+      "id": "storage.piecepipe",
+      "name": "PiecePipe chunked, hash-chained store",
+      "kind": "storage-adapter",
+      "status": "available",
+      "verified": false,
+      "verified_by": null,
+      "detect": { "paths": ["~/Platformula/piecepipe"] },
+      "capabilities": ["pack", "inspect", "verify", "unpack"],
+      "notes": "Fail-closed verification; see protocols/piecepipe/PIECEPIPE.md."
+    },
+    {
+      "id": "storage.hermes",
+      "name": "Hermes runtime bridge",
+      "kind": "storage-adapter",
+      "status": "declared",
+      "verified": false,
+      "verified_by": null,
+      "detect": {
+        "env": ["HERMES_HOME", "HERMES_BIN", "HERMES_MCP_URL"],
+        "bin": ["hermes", "hermes-cli", "hermesc"],
+        "paths": ["~/.hermes", "~/hermes", "/opt/hermes"]
+      },
+      "capabilities": ["cli_exec", "mcp_tools"],
+      "notes": "Discovered, never assumed. pla-hermes discover records the probe evidence."
+    }
+  ]
+}

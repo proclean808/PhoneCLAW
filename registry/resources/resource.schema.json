@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "platformula.resource-registry/v1",
+  "title": "Platformula resource registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "kind", "generated_by", "resources"],
+  "properties": {
+    "schema": { "const": "platformula.resource-registry/v1" },
+    "kind": { "enum": ["storage", "capability", "donor", "build", "evidence"] },
+    "generated_by": { "type": "string" },
+    "updated_at": { "type": ["string", "null"] },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "kind", "status", "verified"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "minLength": 1 },
+          "status": { "enum": ["available", "declared", "blocked", "unverified", "absent"] },
+          "verified": { "type": "boolean" },
+          "verified_by": { "type": ["string", "null"] },
+          "detect": {
+            "type": "object",
+            "properties": {
+              "env": { "type": "array", "items": { "type": "string" } },
+              "bin": { "type": "array", "items": { "type": "string" } },
+              "paths": { "type": "array", "items": { "type": "string" } },
+              "markers": { "type": "array", "items": { "type": "string" } },
+              "http": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "notes": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

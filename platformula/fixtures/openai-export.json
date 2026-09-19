@@ -1,0 +1,44 @@
+[
+  {
+    "title": "Platformula persistence design",
+    "conversation_id": "conv-openai-0001",
+    "create_time": 1726000000,
+    "update_time": 1726003600,
+    "gizmo": { "id": "proj-001", "name": "Platformula" },
+    "mapping": {
+      "n0": { "id": "n0", "parent": null, "children": ["n1"], "message": null },
+      "n1": {
+        "id": "n1",
+        "parent": "n0",
+        "children": ["n2"],
+        "message": {
+          "id": "m-1",
+          "author": { "role": "user", "name": null },
+          "create_time": 1726000001,
+          "content": { "content_type": "text", "parts": ["Compare https://sqlite.org/fasterthanfs.html with https://www.sqlite.org/fasterthanfs.html?utm_source=news please"] },
+          "metadata": {}
+        }
+      },
+      "n2": {
+        "id": "n2",
+        "parent": "n1",
+        "children": [],
+        "message": {
+          "id": "m-2",
+          "author": { "role": "assistant", "name": null },
+          "create_time": 1726000002,
+          "content": { "content_type": "text", "parts": ["Here is a chunker:\n\n```python\ndef chunks(b, n):\n    return [b[i:i+n] for i in range(0, len(b), n)]\n```\n\nSee also https://sqlite.org/fasterthanfs.html"] },
+          "metadata": {
+            "model_slug": "gpt-4o",
+            "citations": [
+              { "url": "https://sqlite.org/fasterthanfs.html", "title": "35% Faster Than The Filesystem", "snippet": "SQLite reads small blobs faster" }
+            ],
+            "search_result_groups": [
+              { "entries": [ { "url": "https://www.sqlite.org/lang_vacuum.html", "title": "VACUUM" } ] }
+            ]
+          }
+        }
+      }
+    }
+  }
+]

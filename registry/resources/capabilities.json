@@ -1,0 +1,78 @@
+{
+  "schema": "platformula.resource-registry/v1",
+  "kind": "capability",
+  "generated_by": "hand-authored contract",
+  "updated_at": null,
+  "resources": [
+    {
+      "id": "cap.ingest_ai_export",
+      "name": "AI export ingest",
+      "kind": "capability",
+      "status": "available",
+      "verified": false,
+      "verified_by": "platformula.tests.test_ingest",
+      "detect": { "bin": ["pla-ingest-ai"] },
+      "capabilities": ["zip", "json", "jsonl", "markdown"],
+      "notes": "Originals are read-only; ingest never writes into exports/incoming."
+    },
+    {
+      "id": "cap.source_harvest",
+      "name": "Source harvester",
+      "kind": "capability",
+      "status": "available",
+      "verified": false,
+      "verified_by": "platformula.tests.test_harvest",
+      "detect": { "bin": ["pla-sources"] },
+      "capabilities": ["urls", "citations", "dedup_with_provenance"],
+      "notes": "Dedups content, retains every provenance edge."
+    },
+    {
+      "id": "cap.piecepipe",
+      "name": "PiecePipe",
+      "kind": "capability",
+      "status": "available",
+      "verified": false,
+      "verified_by": "platformula.tests.test_piecepipe",
+      "detect": { "bin": ["pla-piecepipe"] },
+      "capabilities": ["pack", "inspect", "verify", "unpack"],
+      "notes": null
+    },
+    {
+      "id": "cap.threadlocker",
+      "name": "ThreadLocker",
+      "kind": "capability",
+      "status": "available",
+      "verified": false,
+      "verified_by": "platformula.tests.test_threadlocker",
+      "detect": { "bin": ["pla-threadlocker"] },
+      "capabilities": ["init", "attach", "set-state", "lock", "verify"],
+      "notes": null
+    },
+    {
+      "id": "cap.ollama",
+      "name": "Ollama local inference",
+      "kind": "capability",
+      "status": "declared",
+      "verified": false,
+      "verified_by": null,
+      "detect": { "bin": ["ollama"], "env": ["OLLAMA_HOST"], "http": ["http://127.0.0.1:11434/api/tags"] },
+      "capabilities": ["chat", "embeddings"],
+      "notes": "Probed by pla-status; never reported present without a binary or a live endpoint."
+    },
+    {
+      "id": "cap.ai_exporter",
+      "name": "AI Exporter",
+      "kind": "capability",
+      "status": "declared",
+      "verified": false,
+      "verified_by": null,
+      "detect": {
+        "bin": ["ai-exporter", "aiexport", "pla-ai-exporter"],
+        "env": ["AI_EXPORTER_HOME"],
+        "paths": ["~/.ai-exporter", "~/Platformula/exports/incoming"]
+      },
+      "capabilities": ["provider_export"],
+      "notes": "Install/qualification in progress upstream; status is derived from drops in exports/incoming plus binary probe."
+    }
+  ]
+}
