@@ -673,32 +673,10 @@ async def control_plane_status():
     )
 
 # ---------------------------------------------------------------------------
-# Akasha voice studio
-# ---------------------------------------------------------------------------
-# The studio at apps/akasha/index.html talks to a live Grok voice agent over a
-# WebSocket it opens itself. It needs an ephemeral credential to do that, and
-# it fetches one from /api/voice-session on its own origin — which is why the
-# page is served from this app rather than opened off the filesystem. The
-# permanent XAI_API_KEY never leaves the server; see backend/voice_broker.py.
-
-from fastapi.staticfiles import StaticFiles
-from voice_broker import router as voice_router
-
-api.include_router(voice_router)
-
-AKASHA_DIR = (ROOT_DIR.parent / "apps" / "akasha").resolve()
-
-# ---------------------------------------------------------------------------
 # App wiring
 # ---------------------------------------------------------------------------
 
 app.include_router(api)
-
-if AKASHA_DIR.is_dir():
-    # Mounted after the API router so /api/* always wins.
-    app.mount("/akasha", StaticFiles(directory=str(AKASHA_DIR), html=True), name="akasha")
-else:
-    log.warning("Akasha studio directory not found at %s; /akasha not mounted", AKASHA_DIR)
 
 app.add_middleware(
     CORSMiddleware,
