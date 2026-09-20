@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Akasha — Human Design Studio · Grok Voice</title>
+<style>
+:root{--ink:#f4f0e6;--muted:#9d97ab;--bg:#08070d;--panel:#100e18;--panel2:#0c0a13;--line:#262137;--lime:#b8ff5a;--violet:#a786ff;--coral:#ff765e;--cyan:#53e6ff;--gold:#ffc95d;--r:20px}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(900px 480px at 15% -10%,rgba(167,134,255,.16),transparent),var(--bg)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.app{max-width:1240px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 14px 14px}
+.top{display:flex;justify-content:space-between;align-items:center;padding:6px 4px 14px}
+.brand b{font-size:18px}.brand span{color:var(--muted);margin-left:10px;font-size:13px}
+.status{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:13px}
+#dot{width:8px;height:8px;border-radius:50%;background:#4a4560}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
+.ws,.dock{background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.tabs{display:flex;gap:8px;padding:14px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer;font-weight:600;white-space:nowrap}
+.tab.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.view{display:none;padding:22px}.view.on{display:block}
+.btn{border:1px solid var(--line);background:transparent;border-radius:999px;padding:10px 18px;min-height:42px;cursor:pointer;font-weight:600}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.live{background:var(--coral);border-color:var(--coral);color:#1a0906}
+.btn[disabled]{opacity:.5;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.muted{color:var(--muted)}
+.chartTop{display:grid;grid-template-columns:300px minmax(0,1fr);gap:24px;align-items:start}
+#body{width:100%;max-width:300px;height:auto;display:block;margin:0 auto}
+.cg{cursor:pointer}
+.cshape{fill:var(--panel2);stroke:var(--line);stroke-width:1.5;transition:fill .2s,stroke .2s}
+.cg.def .cshape{fill:rgba(184,255,90,.16);stroke:var(--lime)}
+.cg.flash .cshape{stroke:var(--cyan);stroke-width:3}
+.clabel{font-size:9px;fill:var(--muted);text-anchor:middle;pointer-events:none;font-weight:600}
+.cg.def .clabel{fill:var(--ink)}
+.chan{stroke:var(--lime);stroke-width:3;opacity:.5;stroke-linecap:round}
+.seg{display:flex;gap:6px;margin-bottom:16px}
+.seg button{flex:1;padding:10px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer;font-weight:600}
+.seg button.on{border-color:var(--violet);color:var(--ink);background:rgba(167,134,255,.12)}
+.grid2f{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.fld{display:flex;flex-direction:column;gap:5px}
+.fld span,.lbl{font-size:12px;color:var(--muted);font-weight:600}
+.lbl{margin:16px 0 8px}
+input,select,textarea{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:11px 13px;width:100%;min-height:44px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--violet)}
+.chips,.pills{display:flex;flex-wrap:wrap;gap:8px}
+.chip,.pill{padding:8px 13px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:13px}
+.chip{cursor:pointer;min-height:38px}
+.chip.on,.pill.def{border-color:var(--lime);color:var(--ink);background:rgba(184,255,90,.09)}
+.note,.notice{font-size:13px;margin:12px 0 0}
+.note{color:var(--muted)}
+.notice{background:rgba(255,201,93,.1);border:1px solid rgba(255,201,93,.25);color:var(--gold);border-radius:12px;padding:10px 12px}
+#result{margin-top:22px;border-top:1px solid var(--line);padding-top:20px}
+.badge{display:inline-block;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid rgba(184,255,90,.3);background:rgba(184,255,90,.12);color:var(--lime)}
+.badge.calculated{border-color:rgba(167,134,255,.35);background:rgba(167,134,255,.14);color:var(--violet)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:12px}
+.stat i{display:block;font-style:normal;font-size:12px;color:var(--muted)}
+.stat b{display:block;margin-top:4px;font-size:14px}
+.reading h3{margin:20px 0 4px;font-size:15px}
+.reading p{margin:0;color:var(--muted)}
+.typeGrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.tcard{border:1px solid var(--line);border-radius:16px;padding:16px;background:var(--panel2);cursor:pointer;text-align:left}
+.tcard:hover{border-color:var(--muted)}.tcard.on{border-color:var(--lime);background:rgba(184,255,90,.06)}
+.tcard b{display:block}.tcard span{display:block;color:var(--muted);font-size:13px;margin-top:6px}
+.timer{width:132px;height:132px;border-radius:50%;border:2px solid var(--line);margin:18px auto;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;position:relative;overflow:hidden}
+.timer.run::before{content:"";position:absolute;inset:0;background:radial-gradient(circle,rgba(184,255,90,.25),transparent 70%);animation:br 4s ease-in-out infinite}
+.timer span{position:relative}
+@keyframes br{0%,100%{transform:scale(.85);opacity:.6}50%{transform:scale(1.1);opacity:1}}
+.entry{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--panel2);margin-top:10px;white-space:pre-wrap;font-size:14px}
+.entry small{display:block;color:var(--muted);margin-bottom:4px}
+textarea{min-height:120px;resize:vertical}
+.dock{position:sticky;top:14px;display:flex;flex-direction:column;height:calc(100vh - 28px);max-height:840px;overflow:hidden}
+.dockBar{display:flex;align-items:center;gap:10px;padding:14px;border-bottom:1px solid var(--line)}
+#orb{width:64px;height:64px;flex:none}
+.dockMain{flex:1;min-width:0}
+#dockState{font-weight:700}
+#dockSub{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#btnSheet{display:none}
+.dockBody{display:flex;flex-direction:column;flex:1;min-height:0}
+.cfg{padding:12px 14px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:88%;padding:10px 13px;border-radius:16px;white-space:pre-wrap;font-size:14px}
+.msg.user{align-self:flex-end;background:var(--ink);color:var(--bg);border-bottom-right-radius:5px}
+.msg.assistant{align-self:flex-start;background:var(--panel2);border:1px solid var(--line);border-bottom-left-radius:5px}
+.msg.sys{align-self:center;color:var(--muted);font-size:12px;text-align:center;max-width:100%}
+.sayForm{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
+.sayForm input{flex:1}
+@media(max-width:900px){
+  .layout{grid-template-columns:1fr}
+  .app{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  .dock{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));height:auto;max-height:82vh;z-index:20;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+  .dockBar{padding:10px}
+  #orb{width:44px;height:44px}
+  #btnSheet{display:inline-flex}
+  .dockBody{display:none}
+  .dock.open .dockBody{display:flex;height:62vh}
+  .chartTop{grid-template-columns:1fr}
+  .stats{grid-template-columns:1fr 1fr}
+  .typeGrid,.grid2f{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><b>Akasha</b><span>Human Design Studio</span></div>
+    <div class="status"><i id="dot"></i><span id="stateTxt">Voice off</span></div>
+  </header>
+
+  <div class="layout">
+    <main class="ws">
+      <nav class="tabs" role="tablist">
+        <button class="tab on" data-tab="chart" role="tab">Chart</button>
+        <button class="tab" data-tab="types" role="tab">Types</button>
+        <button class="tab" data-tab="lab" role="tab">Decision lab</button>
+        <button class="tab" data-tab="journal" role="tab">Journal</button>
+      </nav>
+
+      <section class="view on" id="v-chart">
+        <div class="chartTop">
+          <svg id="body" viewBox="0 0 300 462" role="img" aria-label="Bodygraph"></svg>
+          <form id="form"></form>
+        </div>
+        <div id="result"></div>
+      </section>
+
+      <section class="view" id="v-types">
+        <h3 style="margin:0">Five types</h3>
+        <p class="muted" style="margin:6px 0 0">Tap one and Akasha orients you to it.</p>
+        <div class="typeGrid" id="typeGrid"></div>
+      </section>
+
+      <section class="view" id="v-lab">
+        <h3 style="margin:0">Decision lab</h3>
+        <p class="muted" style="margin:6px 0 0">A 60-second body check on a low-stakes choice. Ask Akasha by voice to guide it, or run it here.</p>
+        <div id="labBody"></div>
+      </section>
+
+      <section class="view" id="v-journal">
+        <h3 style="margin:0">Journal</h3>
+        <label class="fld" style="margin-top:14px"><span>Today (autosaves on this device)</span>
+          <textarea id="journal" placeholder="What did you try? What did your body say before your mind explained it?"></textarea></label>
+        <div class="row">
+          <button class="btn primary" id="jSave">Save entry</button>
+          <button class="btn" id="jReflect">Reflect with Akasha</button>
+          <button class="btn" id="jExport">Export .md</button>
+        </div>
+        <div id="entries"></div>
+      </section>
+    </main>
+
+    <aside class="dock" id="dock">
+      <div class="dockBar">
+        <canvas id="orb" width="240" height="240" aria-hidden="true"></canvas>
+        <div class="dockMain"><div id="dockState">Voice off</div><div id="dockSub">Tap Connect to talk with Akasha</div></div>
+        <button class="btn" id="btnMic" hidden>Mute</button>
+        <button class="btn primary" id="btnConn">Connect</button>
+        <button class="btn" id="btnSheet" aria-label="Toggle panel">Panel</button>
+      </div>
+      <div class="dockBody">
+        <div class="cfg">
+          <label class="fld"><span>Voice</span><input id="voice" list="voices" value="eve" autocomplete="off"><datalist id="voices"><option value="eve"><option value="ara"><option value="rex"></datalist></label>
+          <label class="fld"><span>Reasoning</span><select id="effort"><option value="none">Fast</option><option value="high">Deep</option></select></label>
+        </div>
+        <div class="log" id="log" aria-live="polite"></div>
+        <form class="sayForm" id="sayForm"><input id="say" placeholder="Type to Akasha" autocomplete="off"><button class="btn primary">Send</button></form>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const store={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+
+/* ---------- Human Design data ---------- */
+const ORDER=[41,19,13,49,30,55,37,63,22,36,25,17,21,51,42,3,27,24,2,23,8,20,16,35,45,12,15,52,39,53,62,56,31,33,7,4,29,59,40,64,47,6,46,18,48,57,32,50,28,44,1,43,14,34,9,5,26,11,10,58,38,54,61,60];
+const CENTER_GATES={HEAD:[61,63,64],AJNA:[4,11,17,24,43,47],VOICE:[1,8,12,16,20,23,31,33,35,45,56,62],SELF:[2,7,10,13,15,25,46],WILL:[21,26,40,51],INSTINCT:[18,28,32,44,48,50,57],LIFE:[3,5,9,14,27,29,34,42,59],FEEL:[6,22,30,36,37,49,55],ROOT:[19,38,39,41,52,53,54,58,60]};
+const G2C={};Object.entries(CENTER_GATES).forEach(([c,gs])=>gs.forEach(g=>G2C[g]=c));
+const CH=[[1,8],[2,14],[3,60],[4,63],[5,15],[6,59],[7,31],[9,52],[10,20],[10,34],[10,57],[11,56],[12,22],[13,33],[16,48],[17,62],[18,58],[19,49],[20,34],[20,57],[21,45],[23,43],[24,61],[25,51],[26,44],[27,50],[28,38],[29,46],[30,41],[32,54],[34,57],[35,36],[37,40],[39,55],[42,53],[47,64]];
+const CN={HEAD:'Head',AJNA:'Ajna',VOICE:'Throat',SELF:'G',WILL:'Heart',INSTINCT:'Spleen',LIFE:'Sacral',FEEL:'Solar Plexus',ROOT:'Root'};
+const API2KEY={head:'HEAD',ajna:'AJNA',throat:'VOICE',g:'SELF',heart:'WILL',spleen:'INSTINCT',sacral:'LIFE',solar_plexus:'FEEL',root:'ROOT'};
+const TIPS={HEAD:'Pressure to think and resolve questions.',AJNA:'How you conceptualize; certainty or doubt.',VOICE:'Expression and the drive to act or speak.',SELF:'Identity, direction and love.',WILL:'Willpower, ego and the promises you make.',INSTINCT:'Instinctive awareness and the sense of safety.',LIFE:'Life force; the gut yes or no.',FEEL:'The emotional wave.',ROOT:'Adrenaline and pressure to get moving.'};
+const TYPES={
+ Generator:{strat:'Wait to respond. Your Sacral knows before your mind.',tone:'Steady, magnetic builder energy.'},
+ 'Manifesting Generator':{strat:'Respond, then inform. Move fast, correct as you go.',tone:'Multi-threaded, efficient, built to shortcut.'},
+ Projector:{strat:'Wait for invitation and recognition. Guide energy, do not push it.',tone:'Focused, penetrating, here to see.'},
+ Manifestor:{strat:'Inform before you act. Initiate, do not ask permission.',tone:'Impactful, closed aura, here to start things.'},
+ Reflector:{strat:'Wait a lunar cycle. Sample, then speak.',tone:'Mirror of the collective, highly sensitive.'}};
+const AUTH={
+ Emotional:'Ride the wave. No truth in the now. Sleep on big choices 24–48h and notice where your wave settles.',
+ Sacral:'Your gut response is sound, not words. Ask yes/no questions. Listen for uh-huh or uh-uh, not a story.',
+ Splenic:'Instant, quiet knowing. First hit, not second-guessed. Trust the whisper.',
+ Ego:'What does your heart want? Will you commit your resources? If the willpower is there, go.',
+ 'Self-Projected':'Talk it out. Your truth emerges when you hear yourself speak to trusted listeners.',
+ Mental:'No inner authority. Talk it out in different environments and use outer sounding boards.',
+ Lunar:'Wait 28 days. Track yourself through the moon. Journal what persists.'};
+const PROFILES=['1/3','1/4','2/4','2/5','3/5','3/6','4/6','4/1','5/1','5/2','6/2','6/3'];
+
+/* ---------- chart logic ---------- */
+function connected(a,b,ch){
+  const adj={};
+  ch.forEach(([x,y])=>{const p=G2C[x],q=G2C[y];if(p===q)return;(adj[p]??=new Set()).add(q);(adj[q]??=new Set()).add(p)});
+  const seen=new Set([a]),q=[a];
+  while(q.length){const n=q.shift();if(n===b)return true;for(const m of adj[n]||[])if(!seen.has(m)){seen.add(m);q.push(m)}}
+  return false;
+}
+function typeOf(c,ch){
+  if(!c.size)return 'Reflector';
+  if(c.has('LIFE'))return connected('LIFE','VOICE',ch)?'Manifesting Generator':'Generator';
+  return ['WILL','FEEL','ROOT'].some(m=>c.has(m)&&connected(m,'VOICE',ch))?'Manifestor':'Projector';
+}
+function authorityOf(c,type,ch){
+  if(type==='Reflector')return 'Lunar';
+  if(c.has('FEEL'))return 'Emotional';
+  if(c.has('LIFE'))return 'Sacral';
+  if(c.has('INSTINCT'))return 'Splenic';
+  if(c.has('WILL'))return 'Ego';
+  if(c.has('SELF')&&connected('SELF','VOICE',ch))return 'Self-Projected';
+  return 'Mental';
+}
+const rad=Math.PI/180,mod=x=>((x%360)+360)%360;
+function julian(y,m,d,h){if(m<=2){y--;m+=12}const A=Math.floor(y/100),B=2-A+Math.floor(A/4);return Math.floor(365.25*(y+4716))+Math.floor(30.6001*(m+1))+d+B-1524.5+h/24}
+const sunLon=jd=>{const n=jd-2451545,L=mod(280.466+0.9856474*n),g=mod(357.528+0.9856003*n)*rad;return mod(L+1.915*Math.sin(g)+0.02*Math.sin(2*g))};
+const moonLon=jd=>{const n=jd-2451545,L=mod(218.316+13.176396*n),M=mod(134.963+13.064993*n)*rad;return mod(L+6.289*Math.sin(M))};
+function positions(jd){const n=jd-2451545,s=sunLon(jd),nn=mod(125.044-0.0529539*n);
+  return{Sun:s,Earth:mod(s+180),Moon:moonLon(jd),NorthNode:nn,SouthNode:mod(nn+180),Mercury:mod(252.25+4.09233445*n),Venus:mod(181.2+1.60213034*n),Mars:mod(355.43+0.52402068*n),Jupiter:mod(34.351+0.08309121*n),Saturn:mod(50.077+0.033459662*n),Uranus:mod(314.055+0.0117458*n),Neptune:mod(304.348+0.005995147*n),Pluto:mod(238.96+0.00396*n)}}
+/* Gate 41 starts at 2°00' Aquarius = 302° tropical */
+function gateAt(lon){const rel=mod(lon-302);return{gate:ORDER[Math.floor(rel/5.625)],line:Math.floor((rel%5.625)/0.9375)+1}}
+function calcChart(date,time,off){
+  const [y,m,d]=date.split('-').map(Number),[hh,mm]=(time||'12:00').split(':').map(Number);
+  const jdB=julian(y,m,d,hh+mm/60-off);
+  const tgt=mod(sunLon(jdB)-88);let jdD=jdB-88;
+  for(let i=0;i<6;i++)jdD+=(mod(tgt-sunLon(jdD)+180)-180)/0.9856;
+  const gates=new Set(),P={},D={};
+  for(const [k,v] of Object.entries(positions(jdB))){P[k]=gateAt(v);gates.add(P[k].gate)}
+  for(const [k,v] of Object.entries(positions(jdD))){D[k]=gateAt(v);gates.add(D[k].gate)}
+  const channels=CH.filter(([a,b])=>gates.has(a)&&gates.has(b));
+  const centers=new Set();channels.forEach(([a,b])=>{centers.add(G2C[a]);centers.add(G2C[b])});
+  const type=typeOf(centers,channels);
+  return{source:'calculated',type,authority:authorityOf(centers,type,channels),profile:P.Sun.line+'/'+D.Sun.line,centers,gates,channels};
+}
+
+/* ---------- app state ---------- */
+const saved=store.get('akasha_v5',{});
+const S={
+  mode:saved.mode||'verified',
+  form:Object.assign({type:'Generator',authority:'Sacral',profile:'1/3',centers:['LIFE','ROOT'],date:'',time:'12:00',off:0},saved.form||{}),
+  chart:null,flash:null,typeSel:null
+};
+const persist=()=>store.set('akasha_v5',{mode:S.mode,form:S.form,has:!!S.chart,voice:$('#voice')?.value,effort:$('#effort')?.value});
+function generate(){
+  const f=S.form;
+  if(S.mode==='verified')S.chart={source:'verified',type:f.type,authority:f.authority,profile:f.profile,centers:new Set(f.centers),gates:null,channels:null};
+  else{if(!f.date)throw new Error('Add a birth date first.');S.chart=calcChart(f.date,f.time,+f.off||0)}
+  persist();renderAll();pushContext();return S.chart;
+}
+const summary=c=>c?{source:c.source,type:c.type,authority:c.authority,profile:c.profile,defined_centers:[...c.centers].map(k=>CN[k]),channels:c.channels?c.channels.map(x=>x.join('-')):null}:{chart:null};
+const summaryText=c=>`${c.type}, ${c.authority} authority, profile ${c.profile}, defined centers ${[...c.centers].map(k=>CN[k]).join(', ')||'none'}`;
+
+/* ---------- rendering ---------- */
+const SHAPES={HEAD:'150,12 180,60 120,60',AJNA:'120,78 180,78 150,126',VOICE:'120,140 180,140 180,192 120,192',SELF:'150,214 184,248 150,282 116,248',WILL:'222,238 248,280 196,280',INSTINCT:'30,304 92,276 92,332',LIFE:'118,314 182,314 182,374 118,374',FEEL:'270,300 270,368 208,340',ROOT:'116,396 184,396 184,448 116,448'};
+const CEN={HEAD:[150,46],AJNA:[150,94],VOICE:[150,168],SELF:[150,252],WILL:[222,266],INSTINCT:[70,306],LIFE:[150,348],FEEL:[254,338],ROOT:[150,426]};
+function renderBody(){
+  const c=S.chart,def=c?c.centers:new Set();
+  let lines='';
+  if(c&&c.channels){const seen=new Set();c.channels.forEach(([a,b])=>{const p=G2C[a],q=G2C[b];if(p===q)return;const k=[p,q].sort().join();if(seen.has(k))return;seen.add(k);lines+=`<line class="chan" x1="${CEN[p][0]}" y1="${CEN[p][1]}" x2="${CEN[q][0]}" y2="${CEN[q][1]}"/>`})}
+  $('#body').innerHTML=lines+Object.keys(SHAPES).map(k=>`<g class="cg ${def.has(k)?'def':''} ${S.flash===k?'flash':''}" data-c="${k}"><polygon class="cshape" points="${SHAPES[k]}"/><text class="clabel" x="${CEN[k][0]}" y="${CEN[k][1]+3}">${CN[k]}</text></g>`).join('');
+}
+const sel=(f,l,opts,v)=>`<label class="fld"><span>${l}</span><select data-f="${f}">${opts.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select></label>`;
+function renderForm(){
+  const f=S.form,ver=S.mode==='verified';
+  $('#form').innerHTML=`
+   <div class="seg"><button type="button" data-mode="verified" class="${ver?'on':''}">I know my chart</button><button type="button" data-mode="orientation" class="${ver?'':'on'}">Calculate from birth</button></div>
+   ${ver?`<div class="grid2f">${sel('type','Type',Object.keys(TYPES),f.type)}${sel('authority','Authority',Object.keys(AUTH),f.authority)}${sel('profile','Profile',PROFILES,f.profile)}</div>
+    <div class="lbl">Defined centers</div>
+    <div class="chips">${Object.entries(CN).map(([k,v])=>`<button type="button" class="chip ${f.centers.includes(k)?'on':''}" data-center="${k}">${v}</button>`).join('')}</div>`
+   :`<div class="grid2f">
+      <label class="fld"><span>Birth date</span><input type="date" data-f="date" value="${f.date}"></label>
+      <label class="fld"><span>Birth time (local)</span><input type="time" data-f="time" value="${f.time}"></label>
+      <label class="fld"><span>UTC offset (hours)</span><input type="number" step="0.5" min="-12" max="14" data-f="off" value="${f.off}"></label></div>
+     <p class="note">Sun, Earth and Moon are close. Other planets use mean longitudes and can land several gates off, so treat this as orientation and confirm with a full ephemeris chart.</p>`}
+   <div class="row"><button class="btn primary">Generate reading</button><button type="button" class="btn" id="clear">Clear</button></div>`;
+}
+function renderResult(){
+  const c=S.chart,el=$('#result');
+  if(!c){el.innerHTML='<p class="muted" style="margin:0">No chart yet. Fill the form, or connect voice and tell Akasha your type and authority.</p>';return}
+  const nst={Projector:'bitterness',Manifestor:'anger',Reflector:'disappointment'}[c.type]||'frustration',t=TYPES[c.type];
+  const cs=[...c.centers].map(k=>CN[k]);
+  el.innerHTML=`<span class="badge ${c.source}">${c.source==='calculated'?'Calculated · approximate':'Verified · self-reported'}</span>
+   <div class="stats"><div class="stat"><i>Type</i><b>${c.type}</b></div><div class="stat"><i>Authority</i><b>${c.authority}</b></div><div class="stat"><i>Profile</i><b>${c.profile}</b></div><div class="stat"><i>Defined centers</i><b>${cs.length?cs.join(', '):'None'}</b></div></div>
+   ${c.gates?`<div class="lbl">Gates (${c.gates.size})</div><div class="pills">${[...c.gates].sort((a,b)=>a-b).map(g=>`<span class="pill def">${g} · ${CN[G2C[g]]}</span>`).join('')}</div>
+   <div class="lbl">Channels (${c.channels.length})</div><div class="pills">${c.channels.length?c.channels.map(x=>`<span class="pill def">${x[0]}–${x[1]}</span>`).join(''):'<span class="pill">None. Openness is information.</span>'}</div>`:''}
+   <div class="reading">
+    <h3>Mechanics</h3><p>${t.tone} Profile ${c.profile}: the first number is how you see yourself, the second is how others experience you. Defined centers are consistent; open centers take in and amplify.</p>
+    <h3>Strategy</h3><p>${t.strat} Pushing against it tends to show up as ${nst}. Follow it for seven days as data, not belief.</p>
+    <h3>${c.authority} authority</h3><p>${AUTH[c.authority]}</p>
+    <h3>Two experiments this week</h3><p>1. Pick one yes that was really a no and undo it kindly. Note what your body does. 2. Spend two hours alone mid-week and track which centers quiet down.</p>
+    <h3>Journal prompt</h3><p>When did you honor ${c.authority.toLowerCase()} today even though your mind disagreed? One sentence.</p></div>`;
+}
+function renderTypes(){
+  $('#typeGrid').innerHTML=Object.entries(TYPES).map(([k,v])=>`<button class="tcard ${S.typeSel===k?'on':''}" data-type="${k}"><b>${k}</b><span>${v.strat}</span><span>${v.tone}</span></button>`).join('');
+}
+function renderAll(){renderBody();renderForm();renderResult();renderTypes()}
+function go(v){$$('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));$$('.tab').forEach(e=>e.classList.toggle('on',e.dataset.tab===v));if(v==='lab')renderLab()}
+function flash(k){S.flash=k;renderBody();setTimeout(()=>{if(S.flash===k){S.flash=null;renderBody()}},1600)}
+
+/* ---------- decision lab ---------- */
+const lab={step:'idle',left:60,iv:null,choice:'',signal:'',label:''};
+function renderLab(){
+  const b=$('#labBody');
+  if(lab.step==='idle')b.innerHTML=`<label class="fld" style="margin-top:16px"><span>Step 1. A low-stakes choice, in one sentence</span><input id="labChoice" value="${lab.choice.replace(/"/g,'&quot;')}" placeholder="Coffee with Sam or finish the draft?"></label>
+   <div class="row"><button class="btn primary" id="labStart">Start 60s check-in</button><button class="btn" id="labVoice">Guide me by voice</button></div>`;
+  else if(lab.step==='run')b.innerHTML=`<div class="timer run"><span id="labTime">${lab.left}s</span></div><p class="muted" style="text-align:center;margin:0">${lab.label||'Breathe in for 4, out for 6. Watch the circle. Let thoughts be background.'}</p><div class="row" style="justify-content:center"><button class="btn" id="labStop">Stop</button></div>`;
+  else if(lab.step==='signal')b.innerHTML=`<label class="fld" style="margin-top:16px"><span>Step 2. What did your body do? One sentence, no story.</span><input id="labSignal" placeholder="Chest opened, felt a pull toward the draft"></label>
+   <div class="row"><button class="btn primary" id="labSave">Save to journal</button><button class="btn" id="labSkip">Skip</button></div>`;
+}
+function startTimer(sec,label){
+  clearInterval(lab.iv);lab.step='run';lab.left=sec;lab.label=label||'';go('lab');renderLab();
+  lab.iv=setInterval(()=>{lab.left--;if(lab.left<=0){clearInterval(lab.iv);lab.step='signal';renderLab();if(V.ready)sayToGrok('[The timer finished. Ask me what my body noticed.]')}else{const t=$('#labTime');if(t)t.textContent=lab.left+'s'}},1000);
+  return{started:true,seconds:sec};
+}
+function labReset(){clearInterval(lab.iv);lab.step='idle';lab.choice='';lab.signal='';renderLab()}
+
+/* ---------- journal ---------- */
+let entries=store.get('akasha_entries_v5',[]);
+function renderEntries(){$('#entries').innerHTML=entries.length?entries.map(e=>`<div class="entry"><small>${new Date(e.ts).toLocaleString()}</small>${e.text.replace(/</g,'&lt;')}</div>`).join(''):'<p class="muted">No entries yet.</p>'}
+function addEntry(text){text=(text||'').trim();if(!text)return false;entries=[{ts:Date.now(),text},...entries].slice(0,50);store.set('akasha_entries_v5',entries);renderEntries();return true}
+$('#journal').value=store.get('akasha_journal_v5','');
+$('#journal').addEventListener('input',e=>store.set('akasha_journal_v5',e.target.value));
+$('#jSave').onclick=()=>{if(addEntry($('#journal').value)){$('#journal').value='';store.set('akasha_journal_v5','')}};
+$('#jReflect').onclick=()=>{const t=$('#journal').value.trim();if(!t)return;const p='Reflect on this journal entry: three short observations and one experiment. Entry: '+t.slice(0,800);V.ready?(addMsg('user','Reflect on my journal entry.'),sayToGrok(p)):reply('Connect voice for a reflection. Offline, try the prompt in your reading: when did you honor your authority today even though your mind disagreed?')};
+$('#jExport').onclick=()=>{const md='# Akasha Journal\n\n'+$('#journal').value+'\n\n---\n'+entries.map(e=>`## ${new Date(e.ts).toLocaleString()}\n${e.text}\n`).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown'}));a.download='akasha-journal.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+
+/* ---------- dock log + local fallback ---------- */
+function addMsg(role,text){const d=document.createElement('div');d.className='msg '+role;d.textContent=text;const l=$('#log');l.append(d);l.scrollTop=l.scrollHeight;return d}
+function reply(text){addMsg('assistant',text);openSheet()}
+const isMobile=()=>matchMedia('(max-width:900px)').matches;
+function openSheet(){if(isMobile())$('#dock').classList.add('open')}
+function localReply(q){
+  const c=S.chart,s=q.toLowerCase();
+  const hit=Object.entries(CN).find(([k,v])=>s.includes(v.toLowerCase()));
+  if(hit){const [k,v]=hit;flash(k);return `${v}: ${TIPS[k]}\n${c?(c.centers.has(k)?'Defined here: consistent and reliable.':'Open here: it takes in and amplifies others. Notice when it drives you versus informs you.'):'Set a chart to see if it is defined.'}`}
+  if(!c)return 'No chart yet. Set one in the Chart tab, or connect voice and say your type and authority.';
+  if(s.includes('authority'))return `${c.authority}: ${AUTH[c.authority]}`;
+  return `${c.type}, ${c.authority}.\n${TYPES[c.type].strat}\n${AUTH[c.authority]}\n\nConnect voice for open questions.`;
+}
+
+/* ---------- Grok Voice Agent ---------- */
+const MODEL='grok-voice-latest',RATE=24000;
+const SESSION_ENDPOINT='/api/voice-session';
+const WORKLET="class P extends AudioWorkletProcessor{constructor(){super();this.b=[];this.n=0}process(i){const c=i[0][0];if(c){this.b.push(new Float32Array(c));this.n+=c.length;if(this.n>=1024){const o=new Float32Array(this.n);let p=0;for(const x of this.b){o.set(x,p);p+=x.length}this.port.postMessage(o,[o.buffer]);this.b=[];this.n=0}}return true}}registerProcessor('cap',P)";
+const V={ws:null,ctx:null,stream:null,node:null,inAn:null,outAn:null,outGain:null,ready:false,state:'off',muted:false,manual:true,convId:null,greeted:false,early:[],earlyN:0,outQ:[],outN:0,playT:0,srcs:new Set(),responding:false,retries:0,rs:null,lv:0,lastCode:null,botMsg:null,userMsg:null};
+const STATES={off:['Voice off','Tap Connect to talk with Akasha','#4a4560'],connecting:['Connecting','Mic and session','#a786ff'],reconnecting:['Reconnecting','Restoring the session','#ffc95d'],listening:['Listening','Speak any time','#b8ff5a'],thinking:['Thinking','','#a786ff'],speaking:['Speaking','Talk to interrupt','#53e6ff'],error:['Not connected','','#ff765e']};
+function setState(s,sub){
+  V.state=s;const [t,d,col]=STATES[s];
+  $('#dockState').textContent=t;$('#dockSub').textContent=sub||d;$('#stateTxt').textContent=t;$('#dot').style.background=col;
+  const live=!['off','error'].includes(s);
+  $('#btnConn').textContent=live?'End':'Connect';$('#btnConn').classList.toggle('live',live);$('#btnConn').classList.toggle('primary',!live);
+  $('#btnMic').hidden=!live;
+}
+const send=o=>{if(V.ws&&V.ws.readyState===1){V.ws.send(JSON.stringify(o));return true}return false};
+const idle=()=>new Promise(r=>{const t=()=>V.responding?setTimeout(t,100):r();t()});
+async function sayToGrok(text){send({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text}]}});await idle();send({type:'response.create'})}
+
+function instr(){
+  const c=S.chart;
+  return `You are Akasha, a Human Design guide talking with someone live by voice.
+Style: warm, direct, contemporary. Speak in short natural sentences, usually one to three. No lists, no markdown, no emojis. Ask at most one question at a time.
+Stance: Human Design here is a framework to experiment with, not fate. Frame everything as observations to test. Never make medical, financial or legal claims.
+Studio: you control the app with tools. When the user states chart details, call set_chart. When they give birth details, call calculate_chart. Use open_view to show a tab, highlight_center while you explain a center, start_timer for a guided check-in, journal_add when asked to save a note. Use tools silently and never say tool names.
+Current chart: ${c?summaryText(c)+(c.source==='calculated'?' (approximate calculation)':''):'none set yet'}.`;
+}
+const obj=(properties,required)=>({type:'object',properties,required:required||[]});
+const TOOL_SPECS=[
+ {type:'function',name:'get_chart',description:'Return the chart currently set in the studio.',parameters:obj({})},
+ {type:'function',name:'set_chart',description:'Set a known chart from what the user states.',parameters:obj({type:{type:'string',enum:Object.keys(TYPES)},authority:{type:'string',enum:Object.keys(AUTH)},profile:{type:'string',description:'Like 3/5'},defined_centers:{type:'array',items:{type:'string',enum:Object.keys(API2KEY)}}},['type','authority'])},
+ {type:'function',name:'calculate_chart',description:'Calculate an approximate chart from birth details.',parameters:obj({date:{type:'string',description:'YYYY-MM-DD'},time:{type:'string',description:'HH:MM 24h local'},utc_offset:{type:'number',description:'Hours from UTC at birth'}},['date','time','utc_offset'])},
+ {type:'function',name:'open_view',description:'Show a tab in the studio.',parameters:obj({view:{type:'string',enum:['chart','types','lab','journal']}},['view'])},
+ {type:'function',name:'highlight_center',description:'Highlight a center on the bodygraph.',parameters:obj({center:{type:'string',enum:Object.keys(API2KEY)}},['center'])},
+ {type:'function',name:'start_timer',description:'Start a guided breathing check-in timer in the Decision lab.',parameters:obj({seconds:{type:'integer',description:'10 to 180'},label:{type:'string'}},['seconds'])},
+ {type:'function',name:'journal_add',description:'Save a note to the journal.',parameters:obj({text:{type:'string'}},['text'])}
+];
+const TOOLS={
+  get_chart:()=>summary(S.chart),
+  set_chart:a=>{
+    if(!TYPES[a.type]||!AUTH[a.authority])return{error:'invalid type or authority'};
+    const cs=(a.defined_centers||[]).map(x=>API2KEY[x]).filter(Boolean);
+    Object.assign(S.form,{type:a.type,authority:a.authority,profile:/^[1-6]\/[1-6]$/.test(a.profile||'')&&PROFILES.includes(a.profile)?a.profile:S.form.profile,centers:cs});
+    S.mode='verified';return summary(generate());
+  },
+  calculate_chart:a=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(a.date||''))return{error:'date must be YYYY-MM-DD'};
+    Object.assign(S.form,{date:a.date,time:/^\d{1,2}:\d{2}$/.test(a.time||'')?a.time.padStart(5,'0'):'12:00',off:+a.utc_offset||0});
+    S.mode='orientation';return summary(generate());
+  },
+  open_view:a=>{go(a.view);return{ok:true}},
+  highlight_center:a=>{const k=API2KEY[a.center];if(!k)return{error:'unknown center'};go('chart');flash(k);return{ok:true,center:CN[k],defined:!!(S.chart&&S.chart.centers.has(k))}},
+  start_timer:a=>startTimer(Math.min(180,Math.max(10,parseInt(a.seconds)||60)),a.label),
+  journal_add:a=>({ok:addEntry(a.text)})
+};
+function sessionConfig(){
+  return{voice:($('#voice').value.trim()||'eve').toLowerCase(),instructions:instr(),reasoning:{effort:$('#effort').value},
+    turn_detection:{type:'server_vad',silence_duration_ms:700},
+    audio:{input:{format:{type:'audio/pcm',rate:RATE},transport:'binary',transcription:{model:'grok-transcribe'}},output:{format:{type:'audio/pcm',rate:RATE},transport:'binary'}},
+    tools:TOOL_SPECS,resumption:{enabled:true}};
+}
+const pushContext=()=>{if(V.ready)send({type:'session.update',session:{instructions:instr()}})};
+
+/* Same-origin broker. The permanent XAI_API_KEY lives on the server, never here. */
+async function getToken(){
+  let r;
+  try{
+    r = await fetch(SESSION_ENDPOINT,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({expires_after:{seconds:300}})
+    });
+  }catch{
+    throw new Error('Voice broker unreachable. Deploy /api/voice-session and try again.');
+  }
+  if(!r.ok){
+    const hint =
+      r.status===404 ? 'Voice broker not found at '+SESSION_ENDPOINT+'.' :
+      r.status===429 ? 'Too many voice sessions. Try again in a minute.' :
+      r.status===401||r.status===403 ? 'Voice broker refused the request.' :
+      'Voice broker returned '+r.status+'.';
+    throw new Error(hint);
+  }
+  const j = await r.json();
+  const t = j.value
+    || (j.client_secret && j.client_secret.value)
+    || (typeof j.client_secret==='string' && j.client_secret)
+    || j.token
+    || j.secret;
+  if(!t) throw new Error('Voice broker response has no token.');
+  return String(t).replace(/^xai-client-secret\./,'');
+}
+
+/* audio */
+function resample(f,from,to){if(from===to)return f;const k=from/to,n=Math.floor(f.length/k),o=new Float32Array(n);for(let i=0;i<n;i++){const p=i*k,a=Math.floor(p),b=Math.min(a+1,f.length-1),w=p-a;o[i]=f[a]*(1-w)+f[b]*w}return o}
+function toPCM16(f){const o=new Int16Array(f.length);for(let i=0;i<f.length;i++){const s=Math.max(-1,Math.min(1,f[i]));o[i]=s<0?s*32768:s*32767}return o.buffer}
+const b64buf=s=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u.buffer};
+function onMic(f){
+  if(V.muted)return;
+  const r=resample(f,V.ctx.sampleRate,RATE);V.outQ.push(r);V.outN+=r.length;
+  if(V.outN<2400)return;
+  const all=new Float32Array(V.outN);let p=0;for(const x of V.outQ){all.set(x,p);p+=x.length}
+  V.outQ=[];V.outN=0;const buf=toPCM16(all);
+  if(V.ready&&V.ws&&V.ws.readyState===1)V.ws.send(buf);
+  else{V.early.push(buf);V.earlyN+=buf.byteLength;while(V.earlyN>240000&&V.early.length)V.earlyN-=V.early.shift().byteLength}
+}
+async function startAudio(){
+  V.ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  const [stream]=await Promise.all([navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}}),V.ctx.resume()]);
+  V.stream=stream;
+  await V.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET],{type:'application/javascript'})));
+  const src=V.ctx.createMediaStreamSource(stream);
+  V.inAn=V.ctx.createAnalyser();V.inAn.fftSize=512;
+  V.node=new AudioWorkletNode(V.ctx,'cap');
+  const z=V.ctx.createGain();z.gain.value=0;
+  src.connect(V.inAn);src.connect(V.node);V.node.connect(z);z.connect(V.ctx.destination);
+  V.outGain=V.ctx.createGain();V.outAn=V.ctx.createAnalyser();V.outAn.fftSize=512;V.outGain.connect(V.outAn);V.outAn.connect(V.ctx.destination);
+  V.node.port.onmessage=e=>onMic(e.data);
+}
+function playPCM(buf){
+  if(!V.ctx||buf.byteLength<2)return;
+  const i16=new Int16Array(buf,0,buf.byteLength>>1),f=new Float32Array(i16.length);
+  for(let i=0;i<i16.length;i++)f[i]=i16[i]/32768;
+  const ab=V.ctx.createBuffer(1,f.length,RATE);ab.copyToChannel(f,0);
+  const s=V.ctx.createBufferSource();s.buffer=ab;s.connect(V.outGain);
+  const now=V.ctx.currentTime;if(V.playT<now+0.02)V.playT=now+0.06;
+  s.start(V.playT);V.playT+=ab.duration;V.srcs.add(s);s.onended=()=>V.srcs.delete(s);
+  if(V.state!=='speaking')setState('speaking');
+}
+function stopPlayback(){V.srcs.forEach(s=>{try{s.stop()}catch{}});V.srcs.clear();V.playT=0}
+const playbackDone=()=>new Promise(r=>{const t=()=>(!V.ctx||V.playT<=V.ctx.currentTime+0.05)?r():setTimeout(t,80);t()});
+
+/* socket */
+function openSocket(token){
+  const url='wss://api.x.ai/v1/realtime?model='+MODEL+(V.convId?'&conversation_id='+encodeURIComponent(V.convId):'');
+  const ws=new WebSocket(url,['xai-client-secret.'+token]);ws.binaryType='arraybuffer';V.ws=ws;V.ready=false;
+  ws.onopen=()=>{send({type:'session.update',session:sessionConfig()});V.rs=setTimeout(markReady,1500)};
+  ws.onmessage=onMsg;ws.onerror=()=>{};ws.onclose=onClose;
+}
+function markReady(){
+  if(V.ready)return;clearTimeout(V.rs);V.ready=true;V.retries=0;
+  V.early.forEach(b=>V.ws.send(b));V.early=[];V.earlyN=0;
+  setState('listening');
+  if(!V.greeted){V.greeted=true;send({type:'response.create',response:{instructions:'Greet the user in one short sentence and ask what they want to explore.'}})}
+}
+function onClose(e){
+  clearTimeout(V.rs);V.ready=false;V.responding=false;stopPlayback();
+  if(e&&e.code)V.lastCode=e.code;
+  if(V.manual||!V.stream)return;
+  if(V.retries<4){
+    V.retries++;setState('reconnecting','Attempt '+V.retries+' of 4');
+    setTimeout(async()=>{if(V.manual)return;try{openSocket(await getToken())}catch{onClose()}},Math.min(1000*2**V.retries,8000));
+  }else{teardown();fail(new Error('Connection lost'+(V.lastCode?' (code '+V.lastCode+')':'')+'.'))}
+}
+let calls=[],callTimer=null,callBusy=false;
+function queueCall(e){calls.push(e);clearTimeout(callTimer);callTimer=setTimeout(flushCalls,120)}
+async function flushCalls(){
+  const batch=calls;calls=[];if(!batch.length)return;callBusy=true;setState('thinking');
+  const outs=await Promise.all(batch.map(async e=>{let r;try{r=await TOOLS[e.name]?.(e.arguments?JSON.parse(e.arguments):{})??{error:'unknown tool'}}catch(err){r={error:String(err.message||err)}}return{id:e.call_id,r}}));
+  outs.forEach(o=>send({type:'conversation.item.create',item:{type:'function_call_output',call_id:o.id,output:JSON.stringify(o.r)}}));
+  await playbackDone();await idle();send({type:'response.create'});callBusy=false;
+}
+function appendBot(t){if(!V.botMsg)V.botMsg=addMsg('assistant','');V.botMsg.textContent+=t;$('#log').scrollTop=1e9}
+function onMsg(ev){
+  if(ev.data instanceof ArrayBuffer){playPCM(ev.data);return}
+  let e;try{e=JSON.parse(ev.data)}catch{return}
+  switch(e.type){
+    case'conversation.created':if(e.conversation&&e.conversation.id)V.convId=e.conversation.id;break;
+    case'session.updated':markReady();break;
+    case'input_audio_buffer.speech_started':stopPlayback();V.botMsg=null;setState('listening');break;
+    case'input_audio_buffer.speech_stopped':setState('thinking');break;
+    case'response.created':V.responding=true;V.botMsg=null;if(V.state!=='speaking')setState('thinking');break;
+    case'response.output_audio.delta':case'response.audio.delta':if(e.delta)playPCM(b64buf(e.delta));break;
+    case'response.output_audio_transcript.delta':case'response.audio_transcript.delta':case'response.output_text.delta':if(e.delta)appendBot(e.delta);break;
+    case'response.output_audio_transcript.done':case'response.audio_transcript.done':V.botMsg=null;break;
+    case'conversation.item.input_audio_transcription.updated':
+      if(e.transcript){if(!V.userMsg)V.userMsg=addMsg('user','');V.userMsg.textContent=e.transcript}break;
+    case'conversation.item.input_audio_transcription.completed':
+      if(e.transcript){if(!V.userMsg)V.userMsg=addMsg('user','');V.userMsg.textContent=e.transcript}V.userMsg=null;break;
+    case'response.function_call_arguments.done':queueCall(e);break;
+    case'response.done':V.responding=false;V.botMsg=null;
+      playbackDone().then(()=>{if(!calls.length&&!callBusy&&(V.state==='speaking'||V.state==='thinking'))setState('listening')});break;
+    case'error':V.responding=false;addMsg('sys',(e.error&&e.error.message)||'Server error');openSheet();break;
+  }
+}
+
+/* lifecycle */
+function teardown(){
+  V.manual=true;clearTimeout(V.rs);clearTimeout(callTimer);calls=[];callBusy=false;
+  try{V.ws&&V.ws.close()}catch{}
+  if(V.stream)V.stream.getTracks().forEach(t=>t.stop());
+  try{V.node&&V.node.disconnect()}catch{}
+  try{V.ctx&&V.ctx.close()}catch{}
+  Object.assign(V,{ws:null,ctx:null,stream:null,node:null,inAn:null,outAn:null,outGain:null,ready:false,greeted:false,early:[],earlyN:0,outQ:[],outN:0,playT:0,responding:false,retries:0,convId:null,botMsg:null,userMsg:null,muted:false});
+  V.srcs.clear();$('#btnMic').textContent='Mute';setState('off');
+}
+function fail(err){setState('error');addMsg('sys',err.message);$('#dockSub').textContent=err.message;openSheet()}
+async function connect(){
+  if(!['off','error'].includes(V.state))return;
+  V.manual=false;V.lastCode=null;setState('connecting');
+  try{const [,token]=await Promise.all([startAudio(),getToken()]);openSocket(token)}
+  catch(err){teardown();fail(err.name==='NotAllowedError'?new Error('Microphone permission denied.'):err)}
+}
+const disconnect=()=>{teardown()};
+
+/* orb */
+const orb=$('#orb'),og=orb.getContext('2d'),reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const lvl=an=>{if(!an)return 0;const b=new Uint8Array(an.fftSize);an.getByteTimeDomainData(b);let s=0;for(const x of b){const v=(x-128)/128;s+=v*v}return Math.sqrt(s/b.length)};
+function tick(t){
+  const w=orb.width,c=w/2,col=STATES[V.state][2];
+  const lv=Math.min(1,Math.max(V.muted?0:lvl(V.inAn),lvl(V.outAn))*4);V.lv+=(lv-V.lv)*0.25;
+  const breath=reduce?0:Math.sin(t/900)*0.02,r=w*(0.26+breath)+V.lv*w*0.16;
+  og.clearRect(0,0,w,w);
+  const g=og.createRadialGradient(c-r*.3,c-r*.3,r*.1,c,c,r);g.addColorStop(0,col);g.addColorStop(1,'rgba(0,0,0,.15)');
+  og.globalAlpha=V.state==='off'?.55:.95;og.fillStyle=g;og.beginPath();og.arc(c,c,r,0,7);og.fill();
+  og.globalAlpha=.35;og.strokeStyle=col;og.lineWidth=3;og.beginPath();og.arc(c,c,r*1.35+V.lv*w*0.05,0,7);og.stroke();og.globalAlpha=1;
+  requestAnimationFrame(tick);
+}
+
+/* ---------- wiring ---------- */
+$('#btnConn').onclick=()=>['off','error'].includes(V.state)?connect():disconnect();
+$('#btnMic').onclick=()=>{V.muted=!V.muted;if(V.stream)V.stream.getAudioTracks().forEach(t=>t.enabled=!V.muted);$('#btnMic').textContent=V.muted?'Unmute':'Mute';$('#dockSub').textContent=V.muted?'Mic is muted':STATES[V.state][1]};
+$('#btnSheet').onclick=()=>$('#dock').classList.toggle('open');
+$('#voice').value=saved.voice||'eve';$('#effort').value=saved.effort||'none';
+['voice','effort'].forEach(id=>$('#'+id).addEventListener('change',()=>{persist();if(V.ready)send({type:'session.update',session:{voice:sessionConfig().voice,reasoning:{effort:$('#effort').value}}})}));
+$('#sayForm').onsubmit=e=>{e.preventDefault();const t=$('#say').value.trim();if(!t)return;$('#say').value='';addMsg('user',t);V.ready?sayToGrok(t):addMsg('assistant',localReply(t))};
+$$('.tab').forEach(b=>b.onclick=()=>go(b.dataset.tab));
+
+$('#body').addEventListener('click',e=>{
+  const g=e.target.closest('.cg');if(!g)return;const k=g.dataset.c;flash(k);
+  if(V.ready){addMsg('user','Explain the '+CN[k]+' center.');sayToGrok(`Explain my ${CN[k]} center in practical terms, open versus defined, and one experiment for today.`)}
+  else reply(localReply(CN[k]));
+});
+$('#form').addEventListener('click',e=>{
+  const m=e.target.closest('[data-mode]');if(m){S.mode=m.dataset.mode;persist();renderForm();return}
+  const c=e.target.closest('[data-center]');if(c){const k=c.dataset.center,a=S.form.centers;S.form.centers=a.includes(k)?a.filter(x=>x!==k):[...a,k];persist();renderForm();return}
+  if(e.target.id==='clear'){S.chart=null;S.form=Object.assign(S.form,{centers:[],date:'',time:'12:00',off:0});persist();renderAll();pushContext();addMsg('sys','Chart cleared.')}
+});
+$('#form').addEventListener('input',e=>{const f=e.target.dataset.f;if(f){S.form[f]=e.target.value;persist()}});
+$('#form').addEventListener('submit',e=>{
+  e.preventDefault();
+  try{const c=generate();if(V.ready){addMsg('user','Here is my chart.');sayToGrok(`My chart: ${summaryText(c)}. Give me the mechanics in plain language, briefly.`)}else reply(`${c.type} · ${c.authority} · ${c.profile}\n${TYPES[c.type].strat}\n${AUTH[c.authority]}`)}
+  catch(err){$('#result').insertAdjacentHTML('afterbegin',`<div class="notice">${err.message}</div>`)}
+});
+$('#typeGrid').addEventListener('click',e=>{
+  const b=e.target.closest('[data-type]');if(!b)return;S.typeSel=b.dataset.type;renderTypes();
+  if(V.ready){addMsg('user','Orient me to '+S.typeSel+'.');sayToGrok(`Orient me to the ${S.typeSel} type: strategy, the not-self theme, and one 24-hour experiment.`)}
+  else reply(`${S.typeSel}\n${TYPES[S.typeSel].tone}\n${TYPES[S.typeSel].strat}`);
+});
+$('#labBody').addEventListener('click',e=>{
+  const id=e.target.id;
+  if(id==='labStart'){lab.choice=($('#labChoice').value||'').trim();startTimer(60,'')}
+  else if(id==='labStop')labReset();
+  else if(id==='labVoice'){if(V.ready){addMsg('user','Guide me through the decision lab.');sayToGrok('Guide me through the decision lab. Ask for a low-stakes choice first, then use the timer.')}else{openSheet();addMsg('sys','Connect voice first, then ask again.')}}
+  else if(id==='labSave'){const s=($('#labSignal').value||'').trim();addEntry(`Decision lab${lab.choice?': '+lab.choice:''}\nBody signal: ${s||'(none)'}`);if(V.ready&&s)sayToGrok('My body signal was: '+s+'. Contrast it with my authority, briefly.');labReset()}
+  else if(id==='labSkip')labReset();
+});
+
+setState('off');renderAll();renderEntries();renderLab();
+if(saved.has){try{generate()}catch{}}
+addMsg('sys','Local mode works offline. Tap Connect for live voice with Grok.');
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
