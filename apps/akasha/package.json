@@ -1,0 +1,13 @@
+{
+  "name": "akasha-human-design-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Akasha Human Design Studio with a server-brokered xAI Realtime Voice session",
+  "scripts": {
+    "dev": "vercel dev",
+    "test": "node --test",
+    "check": "node --check api/voice-session.js && node --test"
+  },
+  "engines": { "node": ">=20" },
+  "devDependencies": { "vercel": "^48.1.6" }
+}
