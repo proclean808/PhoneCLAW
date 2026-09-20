@@ -318,12 +318,18 @@ function renderLab(){
   const b=$('#labBody');
   if(lab.step==='idle')b.innerHTML=`<label class="fld" style="margin-top:16px"><span>Step 1. A low-stakes choice, in one sentence</span><input id="labChoice" value="${lab.choice.replace(/"/g,'&quot;')}" placeholder="Coffee with Sam or finish the draft?"></label>
    <div class="row"><button class="btn primary" id="labStart">Start 60s check-in</button><button class="btn" id="labVoice">Guide me by voice</button></div>`;
-  else if(lab.step==='run')b.innerHTML=`<div class="timer run"><span id="labTime">${lab.left}s</span></div><p class="muted" style="text-align:center;margin:0">${lab.label||'Breathe in for 4, out for 6. Watch the circle. Let thoughts be background.'}</p><div class="row" style="justify-content:center"><button class="btn" id="labStop">Stop</button></div>`;
+  else if(lab.step==='run'){
+    b.innerHTML=`<div class="timer run"><span id="labTime">${lab.left}s</span></div><p class="muted" id="labHint" style="text-align:center;margin:0"></p><div class="row" style="justify-content:center"><button class="btn" id="labStop">Stop</button></div>`;
+    const hint=$('#labHint');
+    if(hint)hint.textContent=lab.label||'Breathe in for 4, out for 6. Watch the circle. Let thoughts be background.';
+  }
   else if(lab.step==='signal')b.innerHTML=`<label class="fld" style="margin-top:16px"><span>Step 2. What did your body do? One sentence, no story.</span><input id="labSignal" placeholder="Chest opened, felt a pull toward the draft"></label>
    <div class="row"><button class="btn primary" id="labSave">Save to journal</button><button class="btn" id="labSkip">Skip</button></div>`;
 }
 function startTimer(sec,label){
-  clearInterval(lab.iv);lab.step='run';lab.left=sec;lab.label=label||'';go('lab');renderLab();
+  clearInterval(lab.iv);lab.step='run';lab.left=sec;
+  lab.label=typeof label==='string'?label.replace(/\s+/g,' ').trim().slice(0,120):'';
+  go('lab');renderLab();
   lab.iv=setInterval(()=>{lab.left--;if(lab.left<=0){clearInterval(lab.iv);lab.step='signal';renderLab();if(V.ready)sayToGrok('[The timer finished. Ask me what my body noticed.]')}else{const t=$('#labTime');if(t)t.textContent=lab.left+'s'}},1000);
   return{started:true,seconds:sec};
 }
@@ -357,7 +363,7 @@ function localReply(q){
 const MODEL='grok-voice-latest',RATE=24000;
 const SESSION_ENDPOINT='/api/voice-session';
 const WORKLET="class P extends AudioWorkletProcessor{constructor(){super();this.b=[];this.n=0}process(i){const c=i[0][0];if(c){this.b.push(new Float32Array(c));this.n+=c.length;if(this.n>=1024){const o=new Float32Array(this.n);let p=0;for(const x of this.b){o.set(x,p);p+=x.length}this.port.postMessage(o,[o.buffer]);this.b=[];this.n=0}}return true}}registerProcessor('cap',P)";
-const V={ws:null,ctx:null,stream:null,node:null,inAn:null,outAn:null,outGain:null,ready:false,state:'off',muted:false,manual:true,convId:null,greeted:false,early:[],earlyN:0,outQ:[],outN:0,playT:0,srcs:new Set(),responding:false,retries:0,rs:null,lv:0,lastCode:null,botMsg:null,userMsg:null};
+const V={ws:null,ctx:null,stream:null,node:null,inAn:null,outAn:null,outGain:null,ready:false,state:'off',muted:false,manual:true,connGen:0,convId:null,greeted:false,early:[],earlyN:0,outQ:[],outN:0,playT:0,srcs:new Set(),responding:false,retries:0,rs:null,lv:0,lastCode:null,botMsg:null,userMsg:null};
 const STATES={off:['Voice off','Tap Connect to talk with Akasha','#4a4560'],connecting:['Connecting','Mic and session','#a786ff'],reconnecting:['Reconnecting','Restoring the session','#ffc95d'],listening:['Listening','Speak any time','#b8ff5a'],thinking:['Thinking','','#a786ff'],speaking:['Speaking','Talk to interrupt','#53e6ff'],error:['Not connected','','#ff765e']};
 function setState(s,sub){
   V.state=s;const [t,d,col]=STATES[s];
@@ -458,10 +464,22 @@ function onMic(f){
   else{V.early.push(buf);V.earlyN+=buf.byteLength;while(V.earlyN>240000&&V.early.length)V.earlyN-=V.early.shift().byteLength}
 }
 async function startAudio(){
-  V.ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
-  const [stream]=await Promise.all([navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}}),V.ctx.resume()]);
+  const gen=V.connGen;
+  const ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  V.ctx=ctx;
+  const [stream]=await Promise.all([navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}}),ctx.resume()]);
+  if(V.manual||V.connGen!==gen){
+    stream.getTracks().forEach(t=>t.stop());
+    try{ctx.close()}catch{}
+    const err=new Error('cancelled');err.name='AbortError';throw err;
+  }
   V.stream=stream;
   await V.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET],{type:'application/javascript'})));
+  if(V.manual||V.connGen!==gen){
+    stream.getTracks().forEach(t=>t.stop());
+    try{ctx.close()}catch{}
+    const err=new Error('cancelled');err.name='AbortError';throw err;
+  }
   const src=V.ctx.createMediaStreamSource(stream);
   V.inAn=V.ctx.createAnalyser();V.inAn.fftSize=512;
   V.node=new AudioWorkletNode(V.ctx,'cap');
@@ -485,6 +503,7 @@ const playbackDone=()=>new Promise(r=>{const t=()=>(!V.ctx||V.playT<=V.ctx.curre
 
 /* socket */
 function openSocket(token){
+  if(V.manual)return;
   const url='wss://api.x.ai/v1/realtime?model='+MODEL+(V.convId?'&conversation_id='+encodeURIComponent(V.convId):'');
   const ws=new WebSocket(url,['xai-client-secret.'+token]);ws.binaryType='arraybuffer';V.ws=ws;V.ready=false;
   ws.onopen=()=>{send({type:'session.update',session:sessionConfig()});V.rs=setTimeout(markReady,1500)};
@@ -502,7 +521,15 @@ function onClose(e){
   if(V.manual||!V.stream)return;
   if(V.retries<4){
     V.retries++;setState('reconnecting','Attempt '+V.retries+' of 4');
-    setTimeout(async()=>{if(V.manual)return;try{openSocket(await getToken())}catch{onClose()}},Math.min(1000*2**V.retries,8000));
+    setTimeout(async()=>{
+      if(V.manual)return;
+      const gen=V.connGen;
+      try{
+        const token=await getToken();
+        if(V.manual||V.connGen!==gen)return;
+        openSocket(token);
+      }catch{if(!V.manual)onClose()}
+    },Math.min(1000*2**V.retries,8000));
   }else{teardown();fail(new Error('Connection lost'+(V.lastCode?' (code '+V.lastCode+')':'')+'.'))}
 }
 let calls=[],callTimer=null,callBusy=false;
@@ -539,7 +566,7 @@ function onMsg(ev){
 
 /* lifecycle */
 function teardown(){
-  V.manual=true;clearTimeout(V.rs);clearTimeout(callTimer);calls=[];callBusy=false;
+  V.manual=true;V.connGen++;clearTimeout(V.rs);clearTimeout(callTimer);calls=[];callBusy=false;
   try{V.ws&&V.ws.close()}catch{}
   if(V.stream)V.stream.getTracks().forEach(t=>t.stop());
   try{V.node&&V.node.disconnect()}catch{}
@@ -550,9 +577,15 @@ function teardown(){
 function fail(err){setState('error');addMsg('sys',err.message);$('#dockSub').textContent=err.message;openSheet()}
 async function connect(){
   if(!['off','error'].includes(V.state))return;
-  V.manual=false;V.lastCode=null;setState('connecting');
-  try{const [,token]=await Promise.all([startAudio(),getToken()]);openSocket(token)}
-  catch(err){teardown();fail(err.name==='NotAllowedError'?new Error('Microphone permission denied.'):err)}
+  V.manual=false;V.lastCode=null;V.connGen++;const gen=V.connGen;setState('connecting');
+  try{
+    const [,token]=await Promise.all([startAudio(),getToken()]);
+    if(V.manual||V.connGen!==gen)return;
+    openSocket(token);
+  }catch(err){
+    if(V.manual||V.connGen!==gen||err.name==='AbortError')return;
+    teardown();fail(err.name==='NotAllowedError'?new Error('Microphone permission denied.'):err);
+  }
 }
 const disconnect=()=>{teardown()};
 

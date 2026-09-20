@@ -56,13 +56,25 @@ function allowedOrigin(req) {
 }
 
 function clientKey(req) {
-  // Behind Vercel's edge the socket peer is the proxy, so prefer the first
-  // forwarded hop. This buckets requests; it is not authentication and is not
-  // treated as such.
-  const fwd = req.headers['x-forwarded-for'];
-  if (fwd) {
-    const first = String(fwd).split(',')[0].trim();
-    if (first) return first;
+  // Rate-limit buckets are not authentication. Still, do not let a caller
+  // pick the bucket by forging X-Forwarded-For. Honour forwarding headers
+  // only when the request arrived through Vercel's edge (which sets
+  // x-vercel-id). Direct hits on the Node listener use the socket peer.
+  const headers = req.headers || {};
+  const viaVercel = Boolean(headers['x-vercel-id'] || process.env.VERCEL);
+  if (viaVercel) {
+    const platform = headers['x-real-ip'] || headers['x-vercel-forwarded-for'];
+    if (platform) {
+      const ip = String(platform).split(',')[0].trim();
+      if (ip) return ip;
+    }
+    const fwd = headers['x-forwarded-for'];
+    if (fwd) {
+      const hops = String(fwd).split(',').map((hop) => hop.trim()).filter(Boolean);
+      // Last hop is the address the immediate proxy observed; earlier hops
+      // are client-supplied and can be rotated to bypass the limiter.
+      if (hops.length) return hops[hops.length - 1];
+    }
   }
   return (req.socket && req.socket.remoteAddress) || 'unknown';
 }
@@ -190,6 +202,7 @@ module.exports.clampTtl = clampTtl;
 module.exports.readTtl = readTtl;
 module.exports.extractSecret = extractSecret;
 module.exports.rateLimited = rateLimited;
+module.exports.clientKey = clientKey;
 module.exports._resetRateLimits = () => mints.clear();
 module.exports.LIMITS = {
   MIN_TTL_SECONDS, MAX_TTL_SECONDS, DEFAULT_TTL_SECONDS,

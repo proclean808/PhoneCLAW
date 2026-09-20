@@ -26,11 +26,17 @@ function mockRes() {
 }
 
 function mockReq(overrides = {}) {
+  const { headers, socket, ...rest } = overrides;
   return {
     method: 'POST',
-    headers: { host: 'akasha.example', 'x-forwarded-for': '203.0.113.7', ...(overrides.headers || {}) },
-    socket: { remoteAddress: '203.0.113.7' },
-    ...overrides
+    headers: {
+      host: 'akasha.example',
+      'x-vercel-id': 'sfo1::test',
+      'x-forwarded-for': '203.0.113.7',
+      ...(headers || {})
+    },
+    socket: socket || { remoteAddress: '10.0.0.1' },
+    ...rest
   };
 }
 
@@ -300,6 +306,40 @@ test('the window slides', () => {
   assert.equal(handler.rateLimited('ip', t0 + 100), true);
   assert.equal(handler.rateLimited('ip', t0 + handler.LIMITS.RATE_LIMIT_WINDOW_MS + 1), false);
   handler._resetRateLimits();
+});
+
+test('rate-limit key ignores a client-spoofed first X-Forwarded-For hop', () => {
+  const edge = {
+    headers: {
+      'x-vercel-id': 'sfo1::test',
+      'x-forwarded-for': '198.51.100.1, 203.0.113.9'
+    },
+    socket: { remoteAddress: '10.0.0.1' }
+  };
+  const spoofed = {
+    headers: {
+      'x-vercel-id': 'sfo1::test',
+      'x-forwarded-for': '192.0.2.55, 203.0.113.9'
+    },
+    socket: { remoteAddress: '10.0.0.1' }
+  };
+  assert.equal(handler.clientKey(edge), '203.0.113.9');
+  assert.equal(handler.clientKey(spoofed), '203.0.113.9');
+});
+
+test('direct hits do not honour X-Forwarded-For', () => {
+  const req = {
+    headers: { 'x-forwarded-for': '198.51.100.1' },
+    socket: { remoteAddress: '10.0.0.1' }
+  };
+  assert.equal(handler.clientKey(req), '10.0.0.1');
+});
+
+test('timer labels are assigned with textContent, not innerHTML interpolation', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.equal(html.includes('${lab.label'), false);
+  assert.match(html, /hint\.textContent\s*=\s*lab\.label/);
+  assert.match(html, /if\(V\.manual\|\|V\.connGen!==gen\)return/);
 });
 
 // ---------- the shipped page (acceptance gates 3 and 5) ----------
