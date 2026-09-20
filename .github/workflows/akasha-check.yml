@@ -1,0 +1,54 @@
+name: Akasha studio check
+
+# The acceptance gate in apps/akasha/CLAUDE.md, run on every PR that touches
+# the studio: static syntax check, unit tests, credential scan.
+on:
+  pull_request:
+    paths:
+      - 'apps/akasha/**'
+      - '.github/workflows/akasha-check.yml'
+
+# Least privilege: this job only reads the tree.
+permissions:
+  contents: read
+
+# A new push to the same PR supersedes the run in flight.
+concurrency:
+  group: akasha-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/akasha
+    strategy:
+      fail-fast: false
+      matrix:
+        # 20 is the floor declared in package.json engines; 22 is what the
+        # studio is developed against. Running both keeps the floor honest.
+        node-version: ['20', '22']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          # No cache: there is nothing to cache. See below.
+
+      # Deliberately no `npm ci` / `npm install`.
+      #
+      # `npm run check` is `node --check api/voice-session.js && node --test`,
+      # and both are Node builtins -- the suite stubs global fetch rather than
+      # pulling a HTTP library. The only dependency in package.json is the
+      # `vercel` CLI, which `dev` needs and CI does not.
+      #
+      # This is not just an optimisation: there is no lockfile in the repo, so
+      # `npm ci` would fail outright, and `npm install` would resolve `vercel`
+      # fresh on every run -- a slow, non-reproducible install of a package no
+      # step here uses. If a real runtime dependency is ever added, commit a
+      # lockfile and add `npm ci` back at that point.
+      - name: Run the acceptance gate
+        run: npm run check
