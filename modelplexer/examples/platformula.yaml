@@ -1,0 +1,113 @@
+# Example Platformula configuration for pfmplexsrv on an Android/Termux node.
+#
+#   CommandDroid -> ModelCLAW -> Modelplexer (this file) -> llmux | MCP | A2A
+#                                         \-> execution proposals -> Logic Lattice -> executor
+#
+# Values marked REPLACE are site-specific. Everything outside `platformula:` is
+# standard Modelplexer config and is also accepted by the upstream mplexsrv.
+
+routes:
+  # plain chat through llmux (llmux picks/wakes the backend from the model name)
+  - path: /chat
+    workflow:
+      ref: chat
+
+  # actionable requests: the model proposes, Modelplexer returns an execution proposal
+  - path: /act
+    workflow:
+      ref: act
+
+workflows:
+  - name: chat
+    stages:
+      - name: answer
+        steps:
+          - type: service
+            ref: llmux/local
+            action: completion
+            params:
+              prompt: $_input
+            var: _response
+
+  - name: act
+    stages:
+      - name: discover
+        steps:
+          - type: tool
+            ref: device-tools
+            action: list
+            var: tools
+
+          - type: agent
+            ref: peer-agent
+            action: discover
+            var: agent
+
+      - name: propose
+        steps:
+          - type: service
+            ref: llmux/local
+            action: completion
+            params:
+              prompt: |
+                You can request ONE action. Available tools (provider "device-tools"):
+                $tools
+                Available agent (provider "peer-agent"):
+                $agent
+                Reply with only a JSON object, either
+                {"kind":"tool","ref":"device-tools","target":"<tool name>","arguments":{...},"rationale":"..."}
+                or
+                {"kind":"agent","ref":"peer-agent","target":"<skill id>","message":"...","rationale":"..."}
+                Request: $_input
+            var: plan
+
+          - type: proposal
+            action: create
+            params:
+              request: $plan
+              proposer: llmux/local
+            var: _response
+
+services:
+  # llmux 2.4.0 on this node (default proxy port 3000)
+  - name: llmux/local
+    type: llmux
+    config:
+      url: http://127.0.0.1:3000
+      model: qwen2.5-1.5b-instruct   # REPLACE: a model name from this node's llmux config
+      contextWindow: "32768"
+      timeout: 5m
+
+  # llmux 2.4.0 on the second Android node
+  - name: llmux/peer
+    type: llmux
+    config:
+      url: http://192.168.1.21:3000  # REPLACE: peer node address
+      model: phi-3.5-mini-instruct   # REPLACE
+      contextWindow: "4096"
+      node: commanddroid-2
+
+tools:
+  # MCP server launched over stdio
+  - name: device-tools
+    type: mcp
+    config:
+      command: /data/data/com.termux/files/usr/bin/device-tools-mcp   # REPLACE: your MCP server
+      args: ""
+      timeout: 30s
+
+agents:
+  - name: peer-agent
+    type: a2a
+    config:
+      url: http://192.168.1.21:8410  # REPLACE: A2A agent base URL (serves /.well-known/agent-card.json)
+      node: commanddroid-2
+
+platformula:
+  probeTimeout: 3s
+  node:
+    id: commanddroid-1
+    role: android
+    locality: local
+    device:
+      capabilities: [microphone, speaker, camera, telephony, accessibility, termux-api]
