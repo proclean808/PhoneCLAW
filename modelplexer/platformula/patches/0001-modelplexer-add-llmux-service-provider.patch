@@ -1,0 +1,158 @@
+From fe07fcc5cb39971978a03a72e42dde5fb5a17fa6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Sep 2026 08:02:04 +0000
+Subject: [PATCH 1/7] modelplexer: add llmux service provider
+
+Forwards completions to an llmux proxy's OpenAI-compatible
+/v1/chat/completions endpoint. llmux owns model routing/switching;
+the service only passes the configured model name.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FK4VVX3rkFifiS3duwbCEi
+---
+ pkg/service/llmux.go   | 119 +++++++++++++++++++++++++++++++++++++++++
+ pkg/service/service.go |   2 +
+ 2 files changed, 121 insertions(+)
+ create mode 100644 modelplexer/pkg/service/llmux.go
+
+diff --git a/pkg/service/llmux.go b/pkg/service/llmux.go
+new file mode 100644
+index 0000000..19f5c40
+--- /dev/null
++++ b/pkg/service/llmux.go
+@@ -0,0 +1,119 @@
++package service
++
++import (
++	"bytes"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"log/slog"
++	"net/http"
++	"strings"
++	"time"
++)
++
++// llmuxService sends completions to an llmux proxy (https://github.com/doublewordai/llmux).
++// llmux owns model routing and switching (it selects the backend from the request's model field),
++// so this service only forwards the configured model name and never chooses between models itself.
++//
++// config keys:
++//   - model (required): model name as defined in the llmux config
++//   - url: llmux proxy base URL (default http://127.0.0.1:3000)
++//   - timeout: request timeout as a Go duration (default 5m, allowing for llmux model wake time)
++type llmuxService struct {
++	config map[string]string
++}
++
++const llmuxDefaultURL = "http://127.0.0.1:3000"
++
++type chatCompletionRequest struct {
++	Model    string    `json:"model"`
++	Stream   bool      `json:"stream"`
++	Messages []message `json:"messages"`
++}
++
++type chatCompletionResponse struct {
++	Choices []struct {
++		Message message `json:"message"`
++	} `json:"choices"`
++}
++
++// LLMuxURL returns the llmux base URL for the provided service config
++func LLMuxURL(config map[string]string) string {
++	if u, exists := config["url"]; exists && u != "" {
++		return strings.TrimSuffix(u, "/")
++	}
++
++	return llmuxDefaultURL
++}
++
++func (l *llmuxService) Completion(prompt string) (*Result, error) {
++	slog.Info("generating completion", "service", "llmux")
++
++	model, exists := l.config["model"]
++	if !exists {
++		return nil, errors.New("llmux service missing config key: model")
++	}
++
++	timeout := 5 * time.Minute
++	if t, exists := l.config["timeout"]; exists {
++		d, err := time.ParseDuration(t)
++		if err != nil {
++			return nil, fmt.Errorf("llmux service has invalid timeout %q: %w", t, err)
++		}
++
++		timeout = d
++	}
++
++	reqBody := &chatCompletionRequest{
++		Model:  model,
++		Stream: false,
++		Messages: []message{
++			{
++				Role:    "user",
++				Content: prompt,
++			},
++		},
++	}
++
++	reqBytes, err := json.Marshal(reqBody)
++	if err != nil {
++		return nil, fmt.Errorf("failed to json.Marshal: %w", err)
++	}
++
++	req, err := http.NewRequest(http.MethodPost, LLMuxURL(l.config)+"/v1/chat/completions", bytes.NewBuffer(reqBytes))
++	if err != nil {
++		return nil, fmt.Errorf("failed to NewRequest: %w", err)
++	}
++
++	req.Header.Set("Content-Type", "application/json")
++
++	client := &http.Client{Timeout: timeout}
++
++	resp, err := client.Do(req)
++	if err != nil {
++		return nil, fmt.Errorf("failed to Do: %w", err)
++	}
++
++	defer resp.Body.Close()
++
++	if resp.StatusCode != http.StatusOK {
++		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
++		return nil, fmt.Errorf("received non-200 status code: %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
++	}
++
++	respBody := &chatCompletionResponse{}
++	if err := json.NewDecoder(resp.Body).Decode(respBody); err != nil {
++		return nil, fmt.Errorf("failed to NewDecoder.Decode: %w", err)
++	}
++
++	if len(respBody.Choices) == 0 {
++		return nil, errors.New("llmux response contained no choices")
++	}
++
++	r := &Result{
++		Completion: respBody.Choices[0].Message.Content,
++	}
++
++	return r, nil
++}
+diff --git a/pkg/service/service.go b/pkg/service/service.go
+index b8f0fb6..c34a884 100644
+--- a/pkg/service/service.go
++++ b/pkg/service/service.go
+@@ -15,6 +15,8 @@ func ServiceOfType(strType string, config map[string]string) Service {
+ 	switch strType {
+ 	case "ollama":
+ 		return &ollamaService{config}
++	case "llmux":
++		return &llmuxService{config}
+ 	}
+ 
+ 	return nil
+-- 
+2.43.0
+

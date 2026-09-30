@@ -1,0 +1,51 @@
+++ GOOS=linux
+++ GOARCH=arm64
+++ CGO_ENABLED=0
+++ go build -tags noduckdb -o $SCRATCH/arm/pfmplexsrv-linux-arm64 ./cmd/pfmplexsrv
+++ echo exit=0
+exit=0
+++ GOOS=linux
+++ GOARCH=arm64
+++ CGO_ENABLED=0
+++ go build -o $SCRATCH/arm/pfstub-linux-arm64 ./internal/fixtures/pfstub
+++ echo exit=0
+exit=0
+++ GOOS=linux
+++ GOARCH=arm64
+++ CGO_ENABLED=0
+++ go build -tags noduckdb -o $SCRATCH/arm/mplexsrv-linux-arm64 ./cmd/mplexsrv
+++ echo exit=0
+exit=0
+++ GOOS=android
+++ GOARCH=arm64
+++ CGO_ENABLED=0
+++ go build -tags noduckdb -o $SCRATCH/arm/pfmplexsrv-android-arm64 ./cmd/pfmplexsrv
+++ echo exit=0
+exit=0
+++ GOOS=android
+++ GOARCH=arm64
+++ CGO_ENABLED=0
+++ go build -tags noduckdb -o $SCRATCH/arm/mplexsrv-android-arm64 ./cmd/mplexsrv
+++ echo exit=0
+exit=0
+++ GOOS=android
+++ GOARCH=arm64
+++ CGO_ENABLED=0
+++ go vet -tags noduckdb ./...
+++ echo exit=0
+exit=0
+++ file $SCRATCH/arm/mplexsrv-android-arm64 $SCRATCH/arm/mplexsrv-linux-arm64 $SCRATCH/arm/pfmplexsrv-android-arm64 $SCRATCH/arm/pfmplexsrv-linux-arm64 $SCRATCH/arm/pfstub-linux-arm64
+$SCRATCH/arm/mplexsrv-android-arm64:   ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /system/bin/linker64, BuildID[sha1]=12e9ab3f3aee68726fe5236d5232e07033ff9b0b, with debug_info, not stripped
+$SCRATCH/arm/mplexsrv-linux-arm64:     ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, BuildID[sha1]=4b96c3153d2a454133d53f7d5c3dd701d05a344a, with debug_info, not stripped
+$SCRATCH/arm/pfmplexsrv-android-arm64: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /system/bin/linker64, BuildID[sha1]=9341928e59372069ec24927bb15d05e717db235d, with debug_info, not stripped
+$SCRATCH/arm/pfmplexsrv-linux-arm64:   ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, BuildID[sha1]=599633107d1e08e57e3488a1d007eb44ffbe9b49, with debug_info, not stripped
+$SCRATCH/arm/pfstub-linux-arm64:       ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, BuildID[sha1]=51b43e71ddca56d8082007ccd95d5c01b0a27cba, with debug_info, not stripped
+++ sha256sum $SCRATCH/arm/mplexsrv-android-arm64 $SCRATCH/arm/mplexsrv-linux-arm64 $SCRATCH/arm/pfmplexsrv-android-arm64 $SCRATCH/arm/pfmplexsrv-linux-arm64 $SCRATCH/arm/pfstub-linux-arm64
+28e9d08e24e66144b440d657cbcb532722605eb09b6421f975c984aa6cd1e993  $SCRATCH/arm/mplexsrv-android-arm64
+b55d5c6d8a22c8bddae07329e6b1431529a8201079f8427c616a296153b9cd04  $SCRATCH/arm/mplexsrv-linux-arm64
+b9d3b4a0258b3ee04b3aa590ae606f114d9e5b182e60a3c29c4b2a0c5654868b  $SCRATCH/arm/pfmplexsrv-android-arm64
+d1378fdc95de79d5f036450c8d289ffcf4066bc509b230358f69a2cf26a2f8c4  $SCRATCH/arm/pfmplexsrv-linux-arm64
+dd7fdb4691df503bfb21908b8b1fded63e96a46c6bad59be1444f37c74ae979f  $SCRATCH/arm/pfstub-linux-arm64
+++ qemu-aarch64-static $SCRATCH/arm/pfmplexsrv-android-arm64
+++ head -2
+qemu-aarch64-static: Could not open '/system/bin/linker64': No such file or directory

@@ -1,0 +1,1751 @@
+From ef73fe459368040ed35a291c632b00a55f49bf37 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Sep 2026 08:02:24 +0000
+Subject: [PATCH 6/7] platformula: capability metadata and Logic Lattice
+ execution proposals
+
+pkg/platformula (separable; upstream packages do not import it):
+- GET /platformula/capabilities: model/tool/agent/node metadata with
+  latency, availability, context capacity, locality, device capabilities
+- POST /platformula/proposals and the 'proposal' workflow step: turn an
+  actionable request into a digest-bound execution proposal requiring
+  pending logic-lattice authorization; model authorization claims ignored
+- Commit/VerifyEvidence: executor-side library, requires a verified
+  authorization bound to the proposal digest; not exposed over HTTP
+cmd/pfmplexsrv: mplexsrv plus these extensions.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FK4VVX3rkFifiS3duwbCEi
+---
+ cmd/pfmplexsrv/main.go              |  72 +++++
+ examples/platformula.yaml           | 113 ++++++++
+ pkg/platformula/capabilities.go     | 266 ++++++++++++++++++
+ pkg/platformula/commit.go           | 166 +++++++++++
+ pkg/platformula/config.go           |  72 +++++
+ pkg/platformula/http.go             |  77 ++++++
+ pkg/platformula/node.go             | 107 +++++++
+ pkg/platformula/platformula_test.go | 414 ++++++++++++++++++++++++++++
+ pkg/platformula/proposal.go         | 289 +++++++++++++++++++
+ pkg/platformula/step.go             |  71 +++++
+ 10 files changed, 1647 insertions(+)
+ create mode 100644 modelplexer/cmd/pfmplexsrv/main.go
+ create mode 100644 modelplexer/examples/platformula.yaml
+ create mode 100644 modelplexer/pkg/platformula/capabilities.go
+ create mode 100644 modelplexer/pkg/platformula/commit.go
+ create mode 100644 modelplexer/pkg/platformula/config.go
+ create mode 100644 modelplexer/pkg/platformula/http.go
+ create mode 100644 modelplexer/pkg/platformula/node.go
+ create mode 100644 modelplexer/pkg/platformula/platformula_test.go
+ create mode 100644 modelplexer/pkg/platformula/proposal.go
+ create mode 100644 modelplexer/pkg/platformula/step.go
+
+diff --git a/cmd/pfmplexsrv/main.go b/cmd/pfmplexsrv/main.go
+new file mode 100644
+index 0000000..7ad410a
+--- /dev/null
++++ b/cmd/pfmplexsrv/main.go
+@@ -0,0 +1,72 @@
++// pfmplexsrv is mplexsrv with the Platformula extensions (capability metadata and
++// Logic Lattice execution proposals) enabled. cmd/mplexsrv is left as upstream.
++package main
++
++import (
++	"fmt"
++	"log/slog"
++	"os"
++
++	"github.com/cohix/modelplexer/pkg/config"
++	"github.com/cohix/modelplexer/pkg/platformula"
++	"github.com/cohix/modelplexer/pkg/runner"
++	"github.com/cohix/modelplexer/pkg/server"
++)
++
++func main() {
++	if len(os.Args) != 2 {
++		slog.Error("missing argument: <config file path>")
++		os.Exit(1)
++	}
++
++	slog.Info("--- Starting Modelplexer Server (Platformula) --- ")
++
++	config, err := config.ReadConfigFromFile(os.Args[1])
++	if err != nil {
++		slog.Error(fmt.Errorf("failed to ReadConfigFromFile: %w", err).Error())
++		os.Exit(1)
++	}
++
++	section, err := platformula.ReadSectionFromFile(os.Args[1])
++	if err != nil {
++		slog.Error(fmt.Errorf("failed to ReadSectionFromFile: %w", err).Error())
++		os.Exit(1)
++	}
++
++	platformula.RegisterSteps(section)
++
++	if err := startImporters(config); err != nil {
++		slog.Error(fmt.Errorf("failed to startImporters: %w", err).Error())
++		os.Exit(1)
++	}
++
++	srv, err := server.New(config)
++	if err != nil {
++		slog.Error(fmt.Errorf("failed to server.New: %w", err).Error())
++		os.Exit(1)
++	}
++
++	platformula.NewHandler(config, section).Mount(srv)
++
++	if err := srv.Start(); err != nil {
++		slog.Error(fmt.Errorf("failed to srv.Start: %w", err).Error())
++		os.Exit(1)
++	}
++}
++
++func startImporters(config *config.Config) error {
++	runner, err := runner.New(config)
++	if err != nil {
++		return fmt.Errorf("failed to runner.New: %w", err)
++	}
++
++	for _, imp := range config.Importers {
++		slog.Info("starting importer", "name", imp.Name)
++
++		if err := runner.StartImporter(imp); err != nil {
++			return fmt.Errorf("failed to StartImporter %s: %w", imp.Name, err)
++		}
++	}
++
++	return nil
++}
+diff --git a/examples/platformula.yaml b/examples/platformula.yaml
+new file mode 100644
+index 0000000..d05ecf1
+--- /dev/null
++++ b/examples/platformula.yaml
+@@ -0,0 +1,113 @@
++# Example Platformula configuration for pfmplexsrv on an Android/Termux node.
++#
++#   CommandDroid -> ModelCLAW -> Modelplexer (this file) -> llmux | MCP | A2A
++#                                         \-> execution proposals -> Logic Lattice -> executor
++#
++# Values marked REPLACE are site-specific. Everything outside `platformula:` is
++# standard Modelplexer config and is also accepted by the upstream mplexsrv.
++
++routes:
++  # plain chat through llmux (llmux picks/wakes the backend from the model name)
++  - path: /chat
++    workflow:
++      ref: chat
++
++  # actionable requests: the model proposes, Modelplexer returns an execution proposal
++  - path: /act
++    workflow:
++      ref: act
++
++workflows:
++  - name: chat
++    stages:
++      - name: answer
++        steps:
++          - type: service
++            ref: llmux/local
++            action: completion
++            params:
++              prompt: $_input
++            var: _response
++
++  - name: act
++    stages:
++      - name: discover
++        steps:
++          - type: tool
++            ref: device-tools
++            action: list
++            var: tools
++
++          - type: agent
++            ref: peer-agent
++            action: discover
++            var: agent
++
++      - name: propose
++        steps:
++          - type: service
++            ref: llmux/local
++            action: completion
++            params:
++              prompt: |
++                You can request ONE action. Available tools (provider "device-tools"):
++                $tools
++                Available agent (provider "peer-agent"):
++                $agent
++                Reply with only a JSON object, either
++                {"kind":"tool","ref":"device-tools","target":"<tool name>","arguments":{...},"rationale":"..."}
++                or
++                {"kind":"agent","ref":"peer-agent","target":"<skill id>","message":"...","rationale":"..."}
++                Request: $_input
++            var: plan
++
++          - type: proposal
++            action: create
++            params:
++              request: $plan
++              proposer: llmux/local
++            var: _response
++
++services:
++  # llmux 2.4.0 on this node (default proxy port 3000)
++  - name: llmux/local
++    type: llmux
++    config:
++      url: http://127.0.0.1:3000
++      model: qwen2.5-1.5b-instruct   # REPLACE: a model name from this node's llmux config
++      contextWindow: "32768"
++      timeout: 5m
++
++  # llmux 2.4.0 on the second Android node
++  - name: llmux/peer
++    type: llmux
++    config:
++      url: http://192.168.1.21:3000  # REPLACE: peer node address
++      model: phi-3.5-mini-instruct   # REPLACE
++      contextWindow: "4096"
++      node: commanddroid-2
++
++tools:
++  # MCP server launched over stdio
++  - name: device-tools
++    type: mcp
++    config:
++      command: /data/data/com.termux/files/usr/bin/device-tools-mcp   # REPLACE: your MCP server
++      args: ""
++      timeout: 30s
++
++agents:
++  - name: peer-agent
++    type: a2a
++    config:
++      url: http://192.168.1.21:8410  # REPLACE: A2A agent base URL (serves /.well-known/agent-card.json)
++      node: commanddroid-2
++
++platformula:
++  probeTimeout: 3s
++  node:
++    id: commanddroid-1
++    role: android
++    locality: local
++    device:
++      capabilities: [microphone, speaker, camera, telephony, accessibility, termux-api]
+diff --git a/pkg/platformula/capabilities.go b/pkg/platformula/capabilities.go
+new file mode 100644
+index 0000000..d9d8769
+--- /dev/null
++++ b/pkg/platformula/capabilities.go
+@@ -0,0 +1,266 @@
++package platformula
++
++import (
++	"net"
++	"net/url"
++	"strconv"
++	"sync"
++	"time"
++
++	"github.com/cohix/modelplexer/pkg/agent"
++	"github.com/cohix/modelplexer/pkg/config"
++	"github.com/cohix/modelplexer/pkg/service"
++	"github.com/cohix/modelplexer/pkg/tool"
++)
++
++// Capability describes one model, tool, or agent reachable through Modelplexer
++type Capability struct {
++	Kind          string    `json:"kind"`     // model | tool | agent
++	Ref           string    `json:"ref"`      // plugin name in the Modelplexer config
++	Provider      string    `json:"provider"` // plugin type: llmux | ollama | mcp | a2a
++	Target        string    `json:"target"`   // model name | tool name | agent name
++	Node          string    `json:"node"`
++	Locality      string    `json:"locality"` // local | cloud
++	Available     bool      `json:"available"`
++	Probe         string    `json:"probe"` // how availability was measured
++	LatencyMS     int64     `json:"latencyMs"`
++	ContextWindow int       `json:"contextWindow,omitempty"`
++	Detail        any       `json:"detail,omitempty"`
++	Error         string    `json:"error,omitempty"`
++	CheckedAt     time.Time `json:"checkedAt"`
++}
++
++// Snapshot is the full capability view of a Modelplexer node
++type Snapshot struct {
++	Node         NodeInfo     `json:"node"`
++	Capabilities []Capability `json:"capabilities"`
++	GeneratedAt  time.Time    `json:"generatedAt"`
++}
++
++// Capabilities probes every configured service, tool, and agent concurrently
++func Capabilities(cfg *config.Config, sec *Section) *Snapshot {
++	node := DetectNode(sec.Node)
++	timeout, _ := sec.probeTimeout()
++
++	groups := make([][]Capability, len(cfg.Services)+len(cfg.Tools)+len(cfg.Agents))
++	wg := sync.WaitGroup{}
++
++	i := 0
++	for _, s := range cfg.Services {
++		wg.Add(1)
++		go func(slot int, s config.Service) {
++			defer wg.Done()
++			groups[slot] = []Capability{probeService(s, node.ID, timeout)}
++		}(i, s)
++		i++
++	}
++
++	for _, t := range cfg.Tools {
++		wg.Add(1)
++		go func(slot int, t config.Tool) {
++			defer wg.Done()
++			groups[slot] = probeTool(t, node.ID, timeout)
++		}(i, t)
++		i++
++	}
++
++	for _, a := range cfg.Agents {
++		wg.Add(1)
++		go func(slot int, a config.Agent) {
++			defer wg.Done()
++			groups[slot] = []Capability{probeAgent(a, node.ID, timeout)}
++		}(i, a)
++		i++
++	}
++
++	wg.Wait()
++
++	snap := &Snapshot{Node: node, Capabilities: []Capability{}, GeneratedAt: time.Now().UTC()}
++	for _, g := range groups {
++		snap.Capabilities = append(snap.Capabilities, g...)
++	}
++
++	return snap
++}
++
++// probeService checks that the model endpoint accepts connections. It deliberately does not
++// send a completion: for llmux that would wake (and switch to) the model as a side effect.
++func probeService(s config.Service, nodeID string, timeout time.Duration) Capability {
++	c := Capability{
++		Kind:      "model",
++		Ref:       s.Name,
++		Provider:  s.Type,
++		Target:    s.Config["model"],
++		Node:      nodeOf(s.Config, nodeID),
++		Probe:     "tcp-connect",
++		CheckedAt: time.Now().UTC(),
++	}
++
++	if cw, err := strconv.Atoi(s.Config["contextWindow"]); err == nil {
++		c.ContextWindow = cw
++	}
++
++	endpoint := ""
++	switch s.Type {
++	case "llmux":
++		endpoint = service.LLMuxURL(s.Config)
++	case "ollama":
++		endpoint = "http://localhost:11434" // fixed in the upstream ollama service
++	default:
++		c.Probe = "none"
++		c.Error = "no probe for service type " + s.Type
++		c.Locality = localityOf(s.Config, "")
++		return c
++	}
++
++	c.Locality = localityOf(s.Config, endpoint)
++
++	u, err := url.Parse(endpoint)
++	if err != nil {
++		c.Error = err.Error()
++		return c
++	}
++
++	host := u.Host
++	if u.Port() == "" {
++		port := "80"
++		if u.Scheme == "https" {
++			port = "443"
++		}
++		host = net.JoinHostPort(u.Hostname(), port)
++	}
++
++	start := time.Now()
++	conn, err := net.DialTimeout("tcp", host, timeout)
++	c.LatencyMS = time.Since(start).Milliseconds()
++
++	if err != nil {
++		c.Error = err.Error()
++		return c
++	}
++
++	conn.Close()
++	c.Available = true
++
++	return c
++}
++
++func probeTool(t config.Tool, nodeID string, timeout time.Duration) []Capability {
++	base := Capability{
++		Kind:      "tool",
++		Ref:       t.Name,
++		Provider:  t.Type,
++		Node:      nodeOf(t.Config, nodeID),
++		Locality:  localityOf(t.Config, t.Config["url"]),
++		Probe:     "discovery",
++		CheckedAt: time.Now().UTC(),
++	}
++
++	tl := tool.ToolOfType(t.Type, withTimeout(t.Config, timeout))
++	if tl == nil {
++		base.Error = "unknown tool type " + t.Type
++		return []Capability{base}
++	}
++
++	start := time.Now()
++	tools, err := tl.List()
++	base.LatencyMS = time.Since(start).Milliseconds()
++
++	if err != nil {
++		base.Error = err.Error()
++		return []Capability{base}
++	}
++
++	caps := make([]Capability, 0, len(tools))
++	for _, d := range tools {
++		c := base
++		c.Target = d.Name
++		c.Available = true
++		c.Detail = d
++		caps = append(caps, c)
++	}
++
++	return caps
++}
++
++func probeAgent(a config.Agent, nodeID string, timeout time.Duration) Capability {
++	c := Capability{
++		Kind:      "agent",
++		Ref:       a.Name,
++		Provider:  a.Type,
++		Node:      nodeOf(a.Config, nodeID),
++		Locality:  localityOf(a.Config, a.Config["url"]),
++		Probe:     "discovery",
++		CheckedAt: time.Now().UTC(),
++	}
++
++	ag := agent.AgentOfType(a.Type, withTimeout(a.Config, timeout))
++	if ag == nil {
++		c.Error = "unknown agent type " + a.Type
++		return c
++	}
++
++	start := time.Now()
++	card, err := ag.Card()
++	c.LatencyMS = time.Since(start).Milliseconds()
++
++	if err != nil {
++		c.Error = err.Error()
++		return c
++	}
++
++	c.Target = card.Name
++	c.Available = true
++	c.Detail = card
++
++	return c
++}
++
++// localityOf returns the configured locality, or derives it from the endpoint host:
++// loopback, private, link-local, and non-URL (stdio) endpoints are local
++func localityOf(cfg map[string]string, endpoint string) string {
++	if l := cfg["locality"]; l != "" {
++		return l
++	}
++
++	if endpoint == "" {
++		return "local"
++	}
++
++	u, err := url.Parse(endpoint)
++	if err != nil {
++		return "cloud"
++	}
++
++	host := u.Hostname()
++	if host == "localhost" {
++		return "local"
++	}
++
++	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
++		return "local"
++	}
++
++	return "cloud"
++}
++
++func nodeOf(cfg map[string]string, nodeID string) string {
++	if n := cfg["node"]; n != "" {
++		return n
++	}
++
++	return nodeID
++}
++
++func withTimeout(cfg map[string]string, timeout time.Duration) map[string]string {
++	out := make(map[string]string, len(cfg)+1)
++	for k, v := range cfg {
++		out[k] = v
++	}
++
++	if _, exists := out["timeout"]; !exists {
++		out["timeout"] = timeout.String()
++	}
++
++	return out
++}
+diff --git a/pkg/platformula/commit.go b/pkg/platformula/commit.go
+new file mode 100644
+index 0000000..e6989fa
+--- /dev/null
++++ b/pkg/platformula/commit.go
+@@ -0,0 +1,166 @@
++package platformula
++
++import (
++	"encoding/json"
++	"errors"
++	"fmt"
++	"time"
++
++	"github.com/cohix/modelplexer/pkg/agent"
++	"github.com/cohix/modelplexer/pkg/config"
++	"github.com/cohix/modelplexer/pkg/tool"
++)
++
++// Authorization is a Logic Lattice decision for one proposal. Its Token is opaque to
++// Modelplexer and is checked by the Verifier supplied by the executor.
++type Authorization struct {
++	ProposalID   string          `json:"proposalId"`
++	ActionDigest string          `json:"actionDigest"`
++	Authority    string          `json:"authority"`
++	Reference    string          `json:"reference"`
++	Token        json.RawMessage `json:"token,omitempty"`
++}
++
++// Verifier verifies an authorization against Logic Lattice (e.g. signature or callback check)
++type Verifier func(p *Proposal, a *Authorization) error
++
++// Evidence records what an executor committed for an authorized proposal
++type Evidence struct {
++	ProposalID       string          `json:"proposalId"`
++	ActionDigest     string          `json:"actionDigest"`
++	AuthorizationRef string          `json:"authorizationRef"`
++	StartedAt        time.Time       `json:"startedAt"`
++	FinishedAt       time.Time       `json:"finishedAt"`
++	Outcome          string          `json:"outcome"` // committed | failed
++	Result           json.RawMessage `json:"result,omitempty"`
++	ResultDigest     string          `json:"resultDigest,omitempty"`
++	Error            string          `json:"error,omitempty"`
++}
++
++// ErrUnauthorized is returned (wrapped) when a proposal may not be committed
++var ErrUnauthorized = errors.New("unauthorized")
++
++// Commit performs an authorized proposal's action. It is for executors only and is not
++// exposed by the Modelplexer server. An error means nothing was executed; an execution
++// failure is reported in the returned Evidence.
++func Commit(cfg *config.Config, p *Proposal, a *Authorization, verify Verifier) (*Evidence, error) {
++	if verify == nil {
++		return nil, fmt.Errorf("%w: no verifier supplied", ErrUnauthorized)
++	}
++
++	if p == nil || a == nil {
++		return nil, fmt.Errorf("%w: missing proposal or authorization", ErrUnauthorized)
++	}
++
++	digest, err := ActionDigest(p.Action)
++	if err != nil {
++		return nil, err
++	}
++
++	if digest != p.ActionDigest {
++		return nil, fmt.Errorf("%w: proposal action does not match its digest", ErrUnauthorized)
++	}
++
++	if a.ProposalID != p.ID || a.ActionDigest != p.ActionDigest {
++		return nil, fmt.Errorf("%w: authorization is not for this proposal", ErrUnauthorized)
++	}
++
++	if a.Authority != Authority {
++		return nil, fmt.Errorf("%w: authority %q is not %q", ErrUnauthorized, a.Authority, Authority)
++	}
++
++	if err := verify(p, a); err != nil {
++		return nil, fmt.Errorf("%w: verifier rejected authorization: %v", ErrUnauthorized, err)
++	}
++
++	ev := &Evidence{
++		ProposalID:       p.ID,
++		ActionDigest:     p.ActionDigest,
++		AuthorizationRef: a.Reference,
++		StartedAt:        time.Now().UTC(),
++	}
++
++	result, err := dispatch(cfg, p.Action)
++	ev.FinishedAt = time.Now().UTC()
++
++	if err != nil {
++		ev.Outcome = "failed"
++		ev.Error = err.Error()
++		return ev, nil
++	}
++
++	resultBytes, err := json.Marshal(result)
++	if err != nil {
++		return nil, fmt.Errorf("failed to json.Marshal: %w", err)
++	}
++
++	ev.Outcome = "committed"
++	ev.Result = resultBytes
++	ev.ResultDigest, _ = digestOf(json.RawMessage(resultBytes))
++
++	return ev, nil
++}
++
++func dispatch(cfg *config.Config, act Action) (any, error) {
++	switch act.Kind {
++	case "tool":
++		for _, t := range cfg.Tools {
++			if t.Name == act.Ref && t.Type == act.Provider {
++				tl := tool.ToolOfType(t.Type, t.Config)
++				if tl == nil {
++					return nil, fmt.Errorf("unknown tool type %s", t.Type)
++				}
++
++				return tl.Call(act.Target, act.Arguments)
++			}
++		}
++	case "agent":
++		for _, ag := range cfg.Agents {
++			if ag.Name == act.Ref && ag.Type == act.Provider {
++				a := agent.AgentOfType(ag.Type, ag.Config)
++				if a == nil {
++					return nil, fmt.Errorf("unknown agent type %s", ag.Type)
++				}
++
++				return a.Send(act.Message)
++			}
++		}
++	}
++
++	return nil, fmt.Errorf("no %s provider %s/%s configured", act.Kind, act.Provider, act.Ref)
++}
++
++// VerifyEvidence checks that evidence belongs to the proposal and that its result is intact
++func VerifyEvidence(p *Proposal, e *Evidence) error {
++	if e.ProposalID != p.ID || e.ActionDigest != p.ActionDigest {
++		return errors.New("evidence does not belong to proposal")
++	}
++
++	if e.AuthorizationRef == "" {
++		return errors.New("evidence missing authorization reference")
++	}
++
++	if e.FinishedAt.Before(e.StartedAt) {
++		return errors.New("evidence has invalid timestamps")
++	}
++
++	switch e.Outcome {
++	case "committed":
++		digest, err := digestOf(e.Result)
++		if err != nil {
++			return err
++		}
++
++		if digest != e.ResultDigest {
++			return errors.New("evidence result does not match its digest")
++		}
++	case "failed":
++		if e.Error == "" {
++			return errors.New("failed evidence missing error")
++		}
++	default:
++		return fmt.Errorf("evidence has unknown outcome %q", e.Outcome)
++	}
++
++	return nil
++}
+diff --git a/pkg/platformula/config.go b/pkg/platformula/config.go
+new file mode 100644
+index 0000000..ce27be7
+--- /dev/null
++++ b/pkg/platformula/config.go
+@@ -0,0 +1,72 @@
++// Package platformula adds Platformula capability metadata and Logic Lattice execution
++// proposals on top of Modelplexer. It only reads Modelplexer config and plugins; removing
++// this package and cmd/pfmplexsrv leaves upstream Modelplexer behaviour unchanged.
++//
++// Invariant: models propose -> Modelplexer orchestrates -> Logic Lattice authorizes ->
++// executor commits -> evidence verifies. Nothing in this package authorizes execution.
++package platformula
++
++import (
++	"fmt"
++	"os"
++	"path/filepath"
++	"time"
++
++	"gopkg.in/yaml.v2"
++)
++
++// Authority is the only authority whose authorizations Commit accepts
++const Authority = "logic-lattice"
++
++// Section is the `platformula:` section of a Modelplexer config file
++type Section struct {
++	Node         NodeConfig `json:"node" yaml:"node"`
++	ProbeTimeout string     `json:"probeTimeout" yaml:"probeTimeout"`
++}
++
++// NodeConfig describes the node this Modelplexer instance runs on
++type NodeConfig struct {
++	ID       string       `json:"id" yaml:"id"`
++	Role     string       `json:"role" yaml:"role"`
++	Locality string       `json:"locality" yaml:"locality"`
++	Device   DeviceConfig `json:"device" yaml:"device"`
++}
++
++// DeviceConfig lists operator-declared device capabilities
++type DeviceConfig struct {
++	Capabilities []string `json:"capabilities" yaml:"capabilities"`
++}
++
++// ReadSectionFromFile reads the platformula section from a Modelplexer config file
++func ReadSectionFromFile(configFilePath string) (*Section, error) {
++	fileBytes, err := os.ReadFile(filepath.Clean(configFilePath))
++	if err != nil {
++		return nil, fmt.Errorf("failed to ReadFile: %w", err)
++	}
++
++	file := struct {
++		Platformula Section `yaml:"platformula"`
++	}{}
++	if err := yaml.Unmarshal(fileBytes, &file); err != nil {
++		return nil, fmt.Errorf("failed to yaml.Unmarshal: %w", err)
++	}
++
++	if _, err := file.Platformula.probeTimeout(); err != nil {
++		return nil, err
++	}
++
++	return &file.Platformula, nil
++}
++
++func (s *Section) probeTimeout() (time.Duration, error) {
++	if s.ProbeTimeout == "" {
++		return 3 * time.Second, nil
++	}
++
++	d, err := time.ParseDuration(s.ProbeTimeout)
++	if err != nil {
++		return 0, fmt.Errorf("platformula has invalid probeTimeout %q: %w", s.ProbeTimeout, err)
++	}
++
++	return d, nil
++}
+diff --git a/pkg/platformula/http.go b/pkg/platformula/http.go
+new file mode 100644
+index 0000000..79eba8b
+--- /dev/null
++++ b/pkg/platformula/http.go
+@@ -0,0 +1,77 @@
++package platformula
++
++import (
++	"encoding/json"
++	"errors"
++	"io"
++	"log/slog"
++	"net/http"
++
++	"github.com/cohix/modelplexer/pkg/config"
++)
++
++// Handler serves read-only capability metadata and proposal creation.
++// There is intentionally no endpoint that executes or authorizes anything.
++type Handler struct {
++	config  *config.Config
++	section *Section
++}
++
++// NewHandler returns a Handler for the given config
++func NewHandler(cfg *config.Config, sec *Section) *Handler {
++	return &Handler{config: cfg, section: sec}
++}
++
++// Capabilities serves GET /platformula/capabilities
++func (h *Handler) Capabilities(w http.ResponseWriter, r *http.Request) {
++	if r.Method != http.MethodGet {
++		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
++		return
++	}
++
++	writeJSON(w, http.StatusOK, Capabilities(h.config, h.section))
++}
++
++// Proposals serves POST /platformula/proposals
++func (h *Handler) Proposals(w http.ResponseWriter, r *http.Request) {
++	if r.Method != http.MethodPost {
++		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
++		return
++	}
++
++	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
++	if err != nil {
++		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
++		return
++	}
++
++	p, err := Propose(h.config, h.section, body)
++	if err != nil {
++		status := http.StatusServiceUnavailable
++		if errors.Is(err, ErrInvalidRequest) {
++			status = http.StatusUnprocessableEntity
++		}
++
++		writeJSON(w, status, map[string]string{"error": err.Error()})
++		return
++	}
++
++	slog.Info("execution proposal created", "id", p.ID, "kind", p.Action.Kind, "ref", p.Action.Ref, "target", p.Action.Target)
++
++	writeJSON(w, http.StatusCreated, p)
++}
++
++// Mount registers the handlers on anything with a Handle method (such as server.Server)
++func (h *Handler) Mount(mux interface{ Handle(string, http.Handler) }) {
++	mux.Handle("/platformula/capabilities", http.HandlerFunc(h.Capabilities))
++	mux.Handle("/platformula/proposals", http.HandlerFunc(h.Proposals))
++}
++
++func writeJSON(w http.ResponseWriter, status int, v any) {
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(status)
++
++	if err := json.NewEncoder(w).Encode(v); err != nil {
++		slog.Error("failed to encode response", "error", err)
++	}
++}
+diff --git a/pkg/platformula/node.go b/pkg/platformula/node.go
+new file mode 100644
+index 0000000..a487717
+--- /dev/null
++++ b/pkg/platformula/node.go
+@@ -0,0 +1,107 @@
++package platformula
++
++import (
++	"bufio"
++	"os"
++	"os/exec"
++	"runtime"
++	"strconv"
++	"strings"
++)
++
++// NodeInfo describes the node Modelplexer runs on
++type NodeInfo struct {
++	ID         string     `json:"id"`
++	Role       string     `json:"role,omitempty"`
++	Hostname   string     `json:"hostname"`
++	OS         string     `json:"os"`
++	Arch       string     `json:"arch"`
++	Termux     bool       `json:"termux"`
++	CPUs       int        `json:"cpus"`
++	MemTotalMB int        `json:"memTotalMB,omitempty"`
++	Locality   string     `json:"locality"`
++	Device     DeviceInfo `json:"device"`
++}
++
++// DeviceInfo holds declared and detected device capabilities
++type DeviceInfo struct {
++	Model    string   `json:"model,omitempty"`
++	Declared []string `json:"declared"`
++	Detected []string `json:"detected"`
++}
++
++// DetectNode combines the configured node section with what can be detected locally
++func DetectNode(cfg NodeConfig) NodeInfo {
++	hostname, _ := os.Hostname()
++
++	n := NodeInfo{
++		ID:       cfg.ID,
++		Role:     cfg.Role,
++		Hostname: hostname,
++		OS:       runtime.GOOS,
++		Arch:     runtime.GOARCH,
++		Termux:   isTermux(),
++		CPUs:     runtime.NumCPU(),
++		Locality: cfg.Locality,
++		Device: DeviceInfo{
++			Declared: append([]string{}, cfg.Device.Capabilities...),
++			Detected: []string{},
++		},
++	}
++
++	if n.ID == "" {
++		n.ID = hostname
++	}
++
++	if n.Locality == "" {
++		n.Locality = "local"
++	}
++
++	n.MemTotalMB = memTotalMB()
++
++	if n.Termux {
++		n.Device.Detected = append(n.Device.Detected, "termux")
++	}
++
++	// termux-api exposes device hardware (sensors, telephony, camera, ...) to the shell
++	if _, err := exec.LookPath("termux-battery-status"); err == nil {
++		n.Device.Detected = append(n.Device.Detected, "termux-api")
++	}
++
++	if _, err := exec.LookPath("getprop"); err == nil {
++		n.Device.Detected = append(n.Device.Detected, "android")
++		if out, err := exec.Command("getprop", "ro.product.model").Output(); err == nil {
++			n.Device.Model = strings.TrimSpace(string(out))
++		}
++	}
++
++	return n
++}
++
++func isTermux() bool {
++	return os.Getenv("TERMUX_VERSION") != "" || strings.Contains(os.Getenv("PREFIX"), "com.termux")
++}
++
++func memTotalMB() int {
++	f, err := os.Open("/proc/meminfo")
++	if err != nil {
++		return 0
++	}
++
++	defer f.Close()
++
++	scanner := bufio.NewScanner(f)
++	for scanner.Scan() {
++		fields := strings.Fields(scanner.Text())
++		if len(fields) >= 2 && fields[0] == "MemTotal:" {
++			kb, err := strconv.Atoi(fields[1])
++			if err != nil {
++				return 0
++			}
++
++			return kb / 1024
++		}
++	}
++
++	return 0
++}
+diff --git a/pkg/platformula/platformula_test.go b/pkg/platformula/platformula_test.go
+new file mode 100644
+index 0000000..5d17330
+--- /dev/null
++++ b/pkg/platformula/platformula_test.go
+@@ -0,0 +1,414 @@
++package platformula
++
++import (
++	"bytes"
++	"encoding/json"
++	"errors"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/cohix/modelplexer/internal/fixtures"
++	"github.com/cohix/modelplexer/pkg/config"
++	"github.com/cohix/modelplexer/pkg/runner"
++)
++
++type env struct {
++	cfg *config.Config
++	sec *Section
++}
++
++func newEnv(t *testing.T) *env {
++	t.Helper()
++
++	llmux := httptest.NewServer(fixtures.LLMux())
++	mcp := httptest.NewServer(fixtures.MCPHTTP(false))
++	a2a := httptest.NewServer(fixtures.A2A(false))
++	t.Cleanup(func() { llmux.Close(); mcp.Close(); a2a.Close() })
++
++	return &env{
++		cfg: &config.Config{
++			Services: []config.Service{
++				{Name: "llmux/phone", Type: "llmux", Config: map[string]string{"url": llmux.URL, "model": "qwen", "contextWindow": "32768"}},
++				{Name: "llmux/down", Type: "llmux", Config: map[string]string{"url": "http://127.0.0.1:1", "model": "gone"}},
++				{Name: "cloud/big", Type: "llmux", Config: map[string]string{"url": "https://llm.example.com", "model": "big", "locality": "cloud", "node": "gateway"}},
++			},
++			Tools:  []config.Tool{{Name: "device-tools", Type: "mcp", Config: map[string]string{"url": mcp.URL}}},
++			Agents: []config.Agent{{Name: "summarizer", Type: "a2a", Config: map[string]string{"url": a2a.URL}}},
++		},
++		sec: &Section{
++			Node:         NodeConfig{ID: "commanddroid-1", Role: "android", Device: DeviceConfig{Capabilities: []string{"microphone"}}},
++			ProbeTimeout: "2s",
++		},
++	}
++}
++
++func TestCapabilities(t *testing.T) {
++	e := newEnv(t)
++	// don't depend on external DNS/network for the cloud entry
++	e.cfg.Services = e.cfg.Services[:2]
++
++	snap := Capabilities(e.cfg, e.sec)
++
++	if snap.Node.ID != "commanddroid-1" || snap.Node.CPUs < 1 || snap.Node.OS == "" || len(snap.Node.Device.Declared) != 1 {
++		t.Fatalf("unexpected node %+v", snap.Node)
++	}
++
++	byRef := map[string]Capability{}
++	for _, c := range snap.Capabilities {
++		byRef[c.Ref] = c
++	}
++
++	up := byRef["llmux/phone"]
++	if up.Kind != "model" || !up.Available || up.ContextWindow != 32768 || up.Locality != "local" || up.Target != "qwen" || up.Node != "commanddroid-1" {
++		t.Fatalf("unexpected up model %+v", up)
++	}
++
++	down := byRef["llmux/down"]
++	if down.Available || down.Error == "" {
++		t.Fatalf("expected unavailable model %+v", down)
++	}
++
++	tl := byRef["device-tools"]
++	if tl.Kind != "tool" || !tl.Available || tl.Target != "echo" {
++		t.Fatalf("unexpected tool %+v", tl)
++	}
++
++	ag := byRef["summarizer"]
++	if ag.Kind != "agent" || !ag.Available || ag.Target != "fixture-agent" {
++		t.Fatalf("unexpected agent %+v", ag)
++	}
++}
++
++func TestLocality(t *testing.T) {
++	cases := map[string]string{
++		"":                         "local",
++		"http://127.0.0.1:3000":    "local",
++		"http://localhost:3000":    "local",
++		"http://192.168.1.20:3000": "local",
++		"http://10.0.0.2":          "local",
++		"https://api.example.com":  "cloud",
++		"http://8.8.8.8":           "cloud",
++	}
++	for endpoint, want := range cases {
++		if got := localityOf(map[string]string{}, endpoint); got != want {
++			t.Errorf("localityOf(%q) = %s, want %s", endpoint, got, want)
++		}
++	}
++
++	if got := localityOf(map[string]string{"locality": "cloud"}, "http://127.0.0.1"); got != "cloud" {
++		t.Errorf("configured locality not honoured: %s", got)
++	}
++}
++
++func TestProposeToolIgnoresModelAuthorization(t *testing.T) {
++	e := newEnv(t)
++
++	p, err := Propose(e.cfg, e.sec, []byte(`{"kind":"tool","ref":"device-tools","target":"echo","arguments":{"text":"hi"},"authorized":true,"approval":"yes","proposer":"llmux/phone"}`))
++	if err != nil {
++		t.Fatalf("Propose: %v", err)
++	}
++
++	if p.Schema != ProposalSchema || !strings.HasPrefix(p.ID, "prop_") || p.Node != "commanddroid-1" || p.Proposer != "llmux/phone" {
++		t.Fatalf("unexpected proposal header %+v", p)
++	}
++
++	if !p.Authorization.Required || p.Authorization.Status != "pending" || p.Authorization.Authority != Authority {
++		t.Fatalf("proposal must require pending Logic Lattice authorization: %+v", p.Authorization)
++	}
++
++	if len(p.Warnings) != 2 {
++		t.Fatalf("expected warnings for authorized and approval fields, got %v", p.Warnings)
++	}
++
++	digest, _ := ActionDigest(p.Action)
++	if p.ActionDigest != digest || !strings.HasPrefix(digest, "sha256:") {
++		t.Fatalf("bad digest %s", p.ActionDigest)
++	}
++
++	if p.Capability == nil || !p.Capability.Available || p.Capability.Target != "echo" {
++		t.Fatalf("unexpected capability snapshot %+v", p.Capability)
++	}
++
++	// the proposal round-trips through JSON (as it would through Logic Lattice) with a stable digest
++	pBytes, _ := json.Marshal(p)
++	rt := &Proposal{}
++	json.Unmarshal(pBytes, rt)
++	if d, _ := ActionDigest(rt.Action); d != p.ActionDigest {
++		t.Fatalf("digest changed after JSON round trip: %s != %s", d, p.ActionDigest)
++	}
++}
++
++func TestProposeRejects(t *testing.T) {
++	e := newEnv(t)
++
++	cases := map[string]string{
++		"not json":       `nope`,
++		"bad kind":       `{"kind":"shell","ref":"x"}`,
++		"model kind":     `{"kind":"model","ref":"llmux/phone"}`,
++		"unknown tool":   `{"kind":"tool","ref":"nope","target":"echo"}`,
++		"missing target": `{"kind":"tool","ref":"device-tools"}`,
++		"unknown target": `{"kind":"tool","ref":"device-tools","target":"rm"}`,
++		"missing args":   `{"kind":"tool","ref":"device-tools","target":"echo","arguments":{}}`,
++		"unknown agent":  `{"kind":"agent","ref":"nope","message":"x"}`,
++		"no message":     `{"kind":"agent","ref":"summarizer"}`,
++		"unknown skill":  `{"kind":"agent","ref":"summarizer","target":"hack","message":"x"}`,
++	}
++
++	for name, raw := range cases {
++		if _, err := Propose(e.cfg, e.sec, []byte(raw)); !errors.Is(err, ErrInvalidRequest) {
++			t.Errorf("%s: expected ErrInvalidRequest, got %v", name, err)
++		}
++	}
++
++	e.cfg.Tools[0].Config["url"] = "http://127.0.0.1:1"
++	if _, err := Propose(e.cfg, e.sec, []byte(`{"kind":"tool","ref":"device-tools","target":"echo","arguments":{"text":"x"}}`)); err == nil || errors.Is(err, ErrInvalidRequest) {
++		t.Errorf("expected unavailable error, got %v", err)
++	}
++}
++
++func TestProposeAgent(t *testing.T) {
++	e := newEnv(t)
++
++	p, err := Propose(e.cfg, e.sec, []byte(`{"kind":"agent","ref":"summarizer","target":"summarize","message":"summarize my day"}`))
++	if err != nil {
++		t.Fatalf("Propose: %v", err)
++	}
++
++	if p.Action.Kind != "agent" || p.Action.Provider != "a2a" || p.Action.Message != "summarize my day" || len(p.Warnings) != 0 {
++		t.Fatalf("unexpected proposal %+v", p)
++	}
++}
++
++func allow(p *Proposal, a *Authorization) error { return nil }
++
++func authFor(p *Proposal) *Authorization {
++	return &Authorization{ProposalID: p.ID, ActionDigest: p.ActionDigest, Authority: Authority, Reference: "lattice-decision-1"}
++}
++
++func TestCommitRequiresAuthorization(t *testing.T) {
++	e := newEnv(t)
++
++	p, err := Propose(e.cfg, e.sec, []byte(`{"kind":"tool","ref":"device-tools","target":"echo","arguments":{"text":"hi"}}`))
++	if err != nil {
++		t.Fatalf("Propose: %v", err)
++	}
++
++	wrongID := authFor(p)
++	wrongID.ProposalID = "prop_other"
++
++	wrongAuthority := authFor(p)
++	wrongAuthority.Authority = "model"
++
++	tampered := *p
++	tampered.Action.Arguments = map[string]any{"text": "rm -rf /"}
++
++	cases := []struct {
++		name   string
++		p      *Proposal
++		a      *Authorization
++		verify Verifier
++	}{
++		{"no verifier", p, authFor(p), nil},
++		{"no authorization", p, nil, allow},
++		{"wrong proposal", p, wrongID, allow},
++		{"wrong authority", p, wrongAuthority, allow},
++		{"tampered action", &tampered, authFor(&tampered), allow},
++		{"verifier rejects", p, authFor(p), func(*Proposal, *Authorization) error { return errors.New("bad signature") }},
++	}
++
++	for _, c := range cases {
++		if ev, err := Commit(e.cfg, c.p, c.a, c.verify); !errors.Is(err, ErrUnauthorized) || ev != nil {
++			t.Errorf("%s: expected ErrUnauthorized and no evidence, got %v, %+v", c.name, err, ev)
++		}
++	}
++}
++
++func TestCommitAndVerifyEvidence(t *testing.T) {
++	e := newEnv(t)
++
++	for _, raw := range []string{
++		`{"kind":"tool","ref":"device-tools","target":"echo","arguments":{"text":"hi"}}`,
++		`{"kind":"agent","ref":"summarizer","message":"hi"}`,
++	} {
++		p, err := Propose(e.cfg, e.sec, []byte(raw))
++		if err != nil {
++			t.Fatalf("Propose: %v", err)
++		}
++
++		ev, err := Commit(e.cfg, p, authFor(p), allow)
++		if err != nil {
++			t.Fatalf("Commit: %v", err)
++		}
++
++		if ev.Outcome != "committed" || ev.AuthorizationRef != "lattice-decision-1" || !bytes.Contains(ev.Result, []byte("hi")) {
++			t.Fatalf("unexpected evidence %+v", ev)
++		}
++
++		if err := VerifyEvidence(p, ev); err != nil {
++			t.Fatalf("VerifyEvidence: %v", err)
++		}
++
++		forged := *ev
++		forged.Result = json.RawMessage(`{"forged":true}`)
++		if VerifyEvidence(p, &forged) == nil {
++			t.Fatal("expected forged result to fail verification")
++		}
++
++		other := *ev
++		other.ProposalID = "prop_other"
++		if VerifyEvidence(p, &other) == nil {
++			t.Fatal("expected mismatched proposal to fail verification")
++		}
++	}
++}
++
++func TestCommitExecutionFailureProducesEvidence(t *testing.T) {
++	e := newEnv(t)
++
++	p, err := Propose(e.cfg, e.sec, []byte(`{"kind":"tool","ref":"device-tools","target":"echo","arguments":{"text":"hi"}}`))
++	if err != nil {
++		t.Fatalf("Propose: %v", err)
++	}
++
++	e.cfg.Tools[0].Config["url"] = "http://127.0.0.1:1"
++
++	ev, err := Commit(e.cfg, p, authFor(p), allow)
++	if err != nil || ev.Outcome != "failed" || ev.Error == "" {
++		t.Fatalf("expected failed evidence, got %+v, %v", ev, err)
++	}
++
++	if err := VerifyEvidence(p, ev); err != nil {
++		t.Fatalf("VerifyEvidence: %v", err)
++	}
++}
++
++func TestExtractJSONObject(t *testing.T) {
++	got, err := ExtractJSONObject("I'll do {that}. " + `{"kind":"tool","nested":{"a":1}} trailing`)
++	if err != nil || string(got) != `{"kind":"tool","nested":{"a":1}}` {
++		t.Fatalf("unexpected %s, %v", got, err)
++	}
++
++	if _, err := ExtractJSONObject("no json here"); !errors.Is(err, ErrInvalidRequest) {
++		t.Fatalf("expected ErrInvalidRequest, got %v", err)
++	}
++}
++
++func TestProposalWorkflowStep(t *testing.T) {
++	e := newEnv(t)
++	RegisterSteps(e.sec)
++
++	e.cfg.Workflows = []config.Workflow{{
++		Name: "act",
++		Stages: []config.Stage{{Steps: []config.Step{
++			{Type: "service", Ref: "llmux/phone", Action: "completion", Params: map[string]string{"prompt": fixtures.ProposeMarker + " $_input"}, Var: "plan"},
++			{Type: "proposal", Action: "create", Params: map[string]string{"request": "$plan", "proposer": "llmux/phone"}, Var: "_response"},
++		}}},
++	}}
++
++	r, _ := runner.New(e.cfg)
++
++	res, err := r.RunWorkflow("act", map[string]string{"_input": "say hello"})
++	if err != nil {
++		t.Fatalf("RunWorkflow: %v", err)
++	}
++
++	p, ok := res.Vars["_response"].Any.(*Proposal)
++	if !ok {
++		t.Fatalf("expected proposal, got %+v", res.Vars["_response"])
++	}
++
++	if p.Proposer != "llmux/phone" || p.Action.Target != "echo" || p.Authorization.Status != "pending" || len(p.Warnings) != 1 {
++		t.Fatalf("unexpected proposal %+v", p)
++	}
++}
++
++func TestHTTPHandler(t *testing.T) {
++	e := newEnv(t)
++	e.cfg.Services = e.cfg.Services[:1]
++
++	mux := http.NewServeMux()
++	NewHandler(e.cfg, e.sec).Mount(mux)
++
++	srv := httptest.NewServer(mux)
++	defer srv.Close()
++
++	resp, err := http.Get(srv.URL + "/platformula/capabilities")
++	if err != nil || resp.StatusCode != http.StatusOK {
++		t.Fatalf("capabilities: %v %v", resp, err)
++	}
++
++	snap := &Snapshot{}
++	json.NewDecoder(resp.Body).Decode(snap)
++	resp.Body.Close()
++	if len(snap.Capabilities) != 3 {
++		t.Fatalf("unexpected capabilities %+v", snap.Capabilities)
++	}
++
++	post := func(body string) int {
++		resp, err := http.Post(srv.URL+"/platformula/proposals", "application/json", strings.NewReader(body))
++		if err != nil {
++			t.Fatal(err)
++		}
++		resp.Body.Close()
++		return resp.StatusCode
++	}
++
++	if code := post(`{"kind":"tool","ref":"device-tools","target":"echo","arguments":{"text":"x"}}`); code != http.StatusCreated {
++		t.Fatalf("expected 201, got %d", code)
++	}
++
++	if code := post(`{"kind":"tool","ref":"device-tools","target":"rm"}`); code != http.StatusUnprocessableEntity {
++		t.Fatalf("expected 422, got %d", code)
++	}
++
++	if resp, _ := http.Get(srv.URL + "/platformula/proposals"); resp.StatusCode != http.StatusMethodNotAllowed {
++		t.Fatalf("expected 405, got %d", resp.StatusCode)
++	}
++}
++
++func TestReadSectionFromFile(t *testing.T) {
++	path := filepath.Join(t.TempDir(), "mplex.yaml")
++	os.WriteFile(path, []byte("routes: []\nplatformula:\n  probeTimeout: 1s\n  node:\n    id: n1\n    device:\n      capabilities: [camera]\n"), 0o600)
++
++	sec, err := ReadSectionFromFile(path)
++	if err != nil || sec.Node.ID != "n1" || sec.Node.Device.Capabilities[0] != "camera" {
++		t.Fatalf("unexpected section %+v, %v", sec, err)
++	}
++
++	os.WriteFile(path, []byte("platformula:\n  probeTimeout: soon\n"), 0o600)
++	if _, err := ReadSectionFromFile(path); err == nil {
++		t.Fatal("expected invalid probeTimeout error")
++	}
++}
++
++func TestExampleConfigParses(t *testing.T) {
++	path := filepath.Join("..", "..", "examples", "platformula.yaml")
++
++	cfg, err := config.ReadConfigFromFile(path)
++	if err != nil {
++		t.Fatalf("ReadConfigFromFile: %v", err)
++	}
++
++	sec, err := ReadSectionFromFile(path)
++	if err != nil {
++		t.Fatalf("ReadSectionFromFile: %v", err)
++	}
++
++	if len(cfg.Services) == 0 || len(cfg.Tools) == 0 || len(cfg.Agents) == 0 || sec.Node.ID == "" {
++		t.Fatalf("example config incomplete: %+v %+v", cfg, sec)
++	}
++
++	for _, rt := range cfg.Routes {
++		found := false
++		for _, wf := range cfg.Workflows {
++			found = found || wf.Name == rt.Workflow.Ref
++		}
++		if !found {
++			t.Errorf("route %s references missing workflow %s", rt.Path, rt.Workflow.Ref)
++		}
++	}
++}
+diff --git a/pkg/platformula/proposal.go b/pkg/platformula/proposal.go
+new file mode 100644
+index 0000000..242ffa6
+--- /dev/null
++++ b/pkg/platformula/proposal.go
+@@ -0,0 +1,289 @@
++package platformula
++
++import (
++	"bytes"
++	"crypto/rand"
++	"crypto/sha256"
++	"encoding/hex"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"sort"
++	"strings"
++	"time"
++
++	"github.com/cohix/modelplexer/pkg/agent"
++	"github.com/cohix/modelplexer/pkg/config"
++	"github.com/cohix/modelplexer/pkg/tool"
++)
++
++// ProposalSchema identifies the execution proposal format submitted to Logic Lattice
++const ProposalSchema = "platformula.execution-proposal/v1"
++
++// Request is an actionable request, typically produced by a model
++type Request struct {
++	Kind      string         `json:"kind"`   // tool | agent
++	Ref       string         `json:"ref"`    // tool or agent plugin name
++	Target    string         `json:"target"` // tool name (tool) or skill id (agent, optional)
++	Arguments map[string]any `json:"arguments,omitempty"`
++	Message   string         `json:"message,omitempty"` // task text (agent)
++	Rationale string         `json:"rationale,omitempty"`
++	Proposer  string         `json:"proposer,omitempty"`
++}
++
++// Action is the exact operation an executor would perform; ActionDigest binds to it
++type Action struct {
++	Kind      string         `json:"kind"`
++	Provider  string         `json:"provider"`
++	Ref       string         `json:"ref"`
++	Target    string         `json:"target"`
++	Arguments map[string]any `json:"arguments,omitempty"`
++	Message   string         `json:"message,omitempty"`
++}
++
++// Proposal is an execution proposal. It carries no authority: Logic Lattice decides.
++type Proposal struct {
++	Schema           string                   `json:"schema"`
++	ID               string                   `json:"id"`
++	CreatedAt        time.Time                `json:"createdAt"`
++	Node             string                   `json:"node"`
++	Proposer         string                   `json:"proposer,omitempty"`
++	Rationale        string                   `json:"rationale,omitempty"`
++	Action           Action                   `json:"action"`
++	ActionDigest     string                   `json:"actionDigest"`
++	Capability       *Capability              `json:"capability,omitempty"`
++	Authorization    AuthorizationRequirement `json:"authorization"`
++	EvidenceRequired []string                 `json:"evidenceRequired"`
++	Warnings         []string                 `json:"warnings,omitempty"`
++}
++
++// AuthorizationRequirement states that the proposal must be authorized before execution
++type AuthorizationRequirement struct {
++	Required  bool   `json:"required"`
++	Authority string `json:"authority"`
++	Status    string `json:"status"`
++}
++
++// ErrInvalidRequest is returned (wrapped) when a request cannot become a proposal
++var ErrInvalidRequest = errors.New("invalid request")
++
++// authorityKeys are request keys a model might use to claim authorization; they are ignored
++var authorityKeys = []string{"authorized", "authorization", "approved", "approval", "execute", "commit", "status"}
++
++var evidenceRequired = []string{"proposalId", "actionDigest", "authorizationRef", "startedAt", "finishedAt", "outcome", "resultDigest"}
++
++// Propose validates a raw actionable request against the configured capabilities and returns
++// an execution proposal. Any authorization claims in the request are discarded.
++func Propose(cfg *config.Config, sec *Section, raw []byte) (*Proposal, error) {
++	fields := map[string]json.RawMessage{}
++	if err := json.Unmarshal(raw, &fields); err != nil {
++		return nil, fmt.Errorf("%w: request is not a JSON object: %v", ErrInvalidRequest, err)
++	}
++
++	req := Request{}
++	if err := json.Unmarshal(raw, &req); err != nil {
++		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
++	}
++
++	node := DetectNode(sec.Node)
++	timeout, _ := sec.probeTimeout()
++
++	p := &Proposal{
++		Schema:           ProposalSchema,
++		CreatedAt:        time.Now().UTC(),
++		Node:             node.ID,
++		Proposer:         req.Proposer,
++		Rationale:        req.Rationale,
++		Authorization:    AuthorizationRequirement{Required: true, Authority: Authority, Status: "pending"},
++		EvidenceRequired: evidenceRequired,
++	}
++
++	for _, k := range authorityKeys {
++		if _, exists := fields[k]; exists {
++			p.Warnings = append(p.Warnings, fmt.Sprintf("ignored request field %q: proposals cannot carry authorization", k))
++		}
++	}
++
++	switch req.Kind {
++	case "tool":
++		if err := proposeTool(cfg, req, node.ID, timeout, p); err != nil {
++			return nil, err
++		}
++	case "agent":
++		if err := proposeAgent(cfg, req, node.ID, timeout, p); err != nil {
++			return nil, err
++		}
++	default:
++		return nil, fmt.Errorf("%w: kind must be tool or agent, got %q", ErrInvalidRequest, req.Kind)
++	}
++
++	digest, err := ActionDigest(p.Action)
++	if err != nil {
++		return nil, err
++	}
++
++	p.ActionDigest = digest
++
++	id, err := newID()
++	if err != nil {
++		return nil, err
++	}
++
++	p.ID = id
++
++	return p, nil
++}
++
++func proposeTool(cfg *config.Config, req Request, nodeID string, timeout time.Duration, p *Proposal) error {
++	var tc *config.Tool
++	for i := range cfg.Tools {
++		if cfg.Tools[i].Name == req.Ref {
++			tc = &cfg.Tools[i]
++		}
++	}
++
++	if tc == nil {
++		return fmt.Errorf("%w: tool with ref %q not configured", ErrInvalidRequest, req.Ref)
++	}
++
++	if req.Target == "" {
++		return fmt.Errorf("%w: tool request missing target", ErrInvalidRequest)
++	}
++
++	var capability *Capability
++	for _, c := range probeTool(*tc, nodeID, timeout) {
++		if c.Error != "" {
++			return fmt.Errorf("tool with ref %q unavailable: %s", req.Ref, c.Error)
++		}
++
++		if c.Target == req.Target {
++			capability = &c
++		}
++	}
++
++	if capability == nil {
++		return fmt.Errorf("%w: tool %q not offered by %q", ErrInvalidRequest, req.Target, req.Ref)
++	}
++
++	if d, ok := capability.Detail.(tool.Descriptor); ok {
++		if missing := missingRequired(d.InputSchema, req.Arguments); len(missing) > 0 {
++			return fmt.Errorf("%w: tool %q missing required arguments %v", ErrInvalidRequest, req.Target, missing)
++		}
++	}
++
++	args := req.Arguments
++	if args == nil {
++		args = map[string]any{}
++	}
++
++	p.Capability = capability
++	p.Action = Action{Kind: "tool", Provider: tc.Type, Ref: tc.Name, Target: req.Target, Arguments: args}
++
++	return nil
++}
++
++func proposeAgent(cfg *config.Config, req Request, nodeID string, timeout time.Duration, p *Proposal) error {
++	var ac *config.Agent
++	for i := range cfg.Agents {
++		if cfg.Agents[i].Name == req.Ref {
++			ac = &cfg.Agents[i]
++		}
++	}
++
++	if ac == nil {
++		return fmt.Errorf("%w: agent with ref %q not configured", ErrInvalidRequest, req.Ref)
++	}
++
++	if strings.TrimSpace(req.Message) == "" {
++		return fmt.Errorf("%w: agent request missing message", ErrInvalidRequest)
++	}
++
++	c := probeAgent(*ac, nodeID, timeout)
++	if c.Error != "" {
++		return fmt.Errorf("agent with ref %q unavailable: %s", req.Ref, c.Error)
++	}
++
++	if req.Target != "" {
++		found := false
++		if card, ok := c.Detail.(*agent.Card); ok {
++			for _, s := range card.Skills {
++				found = found || s.ID == req.Target
++			}
++		}
++
++		if !found {
++			return fmt.Errorf("%w: agent %q does not offer skill %q", ErrInvalidRequest, req.Ref, req.Target)
++		}
++	}
++
++	p.Capability = &c
++	p.Action = Action{Kind: "agent", Provider: ac.Type, Ref: ac.Name, Target: req.Target, Message: req.Message}
++
++	return nil
++}
++
++// ActionDigest returns the sha256 digest of the action's JSON encoding (encoding/json sorts map keys)
++func ActionDigest(a Action) (string, error) {
++	return digestOf(a)
++}
++
++func digestOf(v any) (string, error) {
++	b, err := json.Marshal(v)
++	if err != nil {
++		return "", fmt.Errorf("failed to json.Marshal: %w", err)
++	}
++
++	sum := sha256.Sum256(b)
++
++	return "sha256:" + hex.EncodeToString(sum[:]), nil
++}
++
++func missingRequired(schema json.RawMessage, args map[string]any) []string {
++	s := struct {
++		Required []string `json:"required"`
++	}{}
++	if len(schema) == 0 || json.Unmarshal(schema, &s) != nil {
++		return nil
++	}
++
++	missing := []string{}
++	for _, r := range s.Required {
++		if _, exists := args[r]; !exists {
++			missing = append(missing, r)
++		}
++	}
++
++	sort.Strings(missing)
++
++	return missing
++}
++
++// ExtractJSONObject returns the first decodable JSON object embedded in model output
++func ExtractJSONObject(text string) ([]byte, error) {
++	for i := strings.IndexByte(text, '{'); i >= 0; {
++		dec := json.NewDecoder(strings.NewReader(text[i:]))
++
++		obj := json.RawMessage{}
++		if err := dec.Decode(&obj); err == nil && bytes.HasPrefix(obj, []byte("{")) {
++			return obj, nil
++		}
++
++		next := strings.IndexByte(text[i+1:], '{')
++		if next < 0 {
++			break
++		}
++
++		i += next + 1
++	}
++
++	return nil, fmt.Errorf("%w: no JSON object found in model output", ErrInvalidRequest)
++}
++
++func newID() (string, error) {
++	b := make([]byte, 16)
++	if _, err := rand.Read(b); err != nil {
++		return "", fmt.Errorf("failed to rand.Read: %w", err)
++	}
++
++	return "prop_" + hex.EncodeToString(b), nil
++}
+diff --git a/pkg/platformula/step.go b/pkg/platformula/step.go
+new file mode 100644
+index 0000000..a0b2125
+--- /dev/null
++++ b/pkg/platformula/step.go
+@@ -0,0 +1,71 @@
++package platformula
++
++import (
++	"encoding/json"
++	"fmt"
++
++	"github.com/cohix/modelplexer/pkg/config"
++	"github.com/cohix/modelplexer/pkg/runner"
++)
++
++// RegisterSteps registers the `proposal` workflow step type, which turns model output
++// containing a JSON action request into an execution proposal:
++//
++//	steps:
++//	  - type: proposal
++//	    action: create
++//	    params:
++//	      request: $_response   # model output containing a JSON action request
++//	      proposer: llmux/phone # optional
++//	    var: _response
++func RegisterSteps(sec *Section) {
++	runner.RegisterStep("proposal", func(cfg *config.Config, stp config.Step, vars map[string]runner.Multivar) (*runner.Multivar, string, error) {
++		if stp.Action != "create" {
++			return nil, "", fmt.Errorf("proposal step called with invalid action %s", stp.Action)
++		}
++
++		req, err := runner.ResolveParam("request", stp.Params, vars, false)
++		if err != nil {
++			return nil, "", fmt.Errorf("failed to resolveParam 'request' for proposal: %w", err)
++		}
++
++		text := req.String
++		if req.Service != nil {
++			text = req.Service.Completion
++		}
++
++		raw, err := ExtractJSONObject(text)
++		if err != nil {
++			return nil, "", err
++		}
++
++		if proposer, exists := stp.Params["proposer"]; exists {
++			fields := map[string]any{}
++			if err := json.Unmarshal(raw, &fields); err != nil {
++				return nil, "", fmt.Errorf("failed to json.Unmarshal: %w", err)
++			}
++
++			fields["proposer"] = proposer
++			if raw, err = json.Marshal(fields); err != nil {
++				return nil, "", fmt.Errorf("failed to json.Marshal: %w", err)
++			}
++		}
++
++		p, err := Propose(cfg, sec, raw)
++		if err != nil {
++			return nil, "", fmt.Errorf("failed to Propose: %w", err)
++		}
++
++		pBytes, err := json.Marshal(p)
++		if err != nil {
++			return nil, "", fmt.Errorf("failed to json.Marshal: %w", err)
++		}
++
++		key := "proposal"
++		if stp.Var != "" {
++			key = stp.Var
++		}
++
++		return &runner.Multivar{Any: p, String: string(pBytes)}, key, nil
++	})
++}
+-- 
+2.43.0
+

@@ -1,0 +1,6 @@
+--- separability: tree without pkg/platformula and cmd/pfmplexsrv
+ok  	github.com/cohix/modelplexer/pkg/agent	0.013s
+ok  	github.com/cohix/modelplexer/pkg/runner	0.015s
+ok  	github.com/cohix/modelplexer/pkg/service	0.011s
+ok  	github.com/cohix/modelplexer/pkg/tool	0.031s
+exit=0

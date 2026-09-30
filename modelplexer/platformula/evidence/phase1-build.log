@@ -1,0 +1,42 @@
+go version go1.24.7 linux/amd64
+linux
+amd64
+1
+--- go mod verify
+all modules verified
+--- go vet
+go: downloading github.com/jonathanhecl/chunker v0.0.0-20240505215025-9de430348d40
+go: downloading github.com/marcboeker/go-duckdb v1.7.0
+go: downloading github.com/pgvector/pgvector-go v0.1.1
+go: downloading gopkg.in/yaml.v2 v2.4.0
+go: downloading github.com/mitchellh/mapstructure v1.5.0
+go: downloading github.com/apache/arrow/go/v14 v14.0.2
+go: downloading golang.org/x/xerrors v0.0.0-20220907171357-04be3eba64a2
+go: downloading golang.org/x/sys v0.13.0
+go: downloading github.com/goccy/go-json v0.10.2
+go: downloading github.com/google/flatbuffers v23.5.26+incompatible
+go: downloading github.com/zeebo/xxh3 v1.0.2
+go: downloading github.com/klauspost/compress v1.16.7
+go: downloading github.com/pierrec/lz4/v4 v4.1.18
+go: downloading github.com/klauspost/cpuid/v2 v2.2.5
+--- go build
+
+real	0m2.838s
+user	0m2.316s
+sys	0m0.637s
+exit=0
+total 47500
+drwxr-xr-x 2 root root     4096 Sep 30 07:47 .
+drwxr-xr-x 6 root root     4096 Sep 30 07:47 ..
+-rwxr-xr-x 1 root root 48630976 Sep 30 07:47 mplexsrv
+--- go test
+?   	github.com/cohix/modelplexer/cmd/mplexsrv	[no test files]
+?   	github.com/cohix/modelplexer/pkg/config	[no test files]
+?   	github.com/cohix/modelplexer/pkg/embedder	[no test files]
+?   	github.com/cohix/modelplexer/pkg/importer	[no test files]
+?   	github.com/cohix/modelplexer/pkg/runner	[no test files]
+?   	github.com/cohix/modelplexer/pkg/server	[no test files]
+?   	github.com/cohix/modelplexer/pkg/service	[no test files]
+?   	github.com/cohix/modelplexer/pkg/storage	[no test files]
+?   	github.com/cohix/modelplexer/pkg/tool	[no test files]
+exit=0

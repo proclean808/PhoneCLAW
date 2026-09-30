@@ -1,0 +1,361 @@
+From d3a37ebb79db18d544cd5b66ae75dac60f73e2a4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Sep 2026 08:02:17 +0000
+Subject: [PATCH 4/7] modelplexer: wire tool/agent plugins, extension steps,
+ extra handlers, noduckdb tag
+
+- config: fill Tool, add Agents (same name/type/config shape as other plugins)
+- runner: read-only 'tool list' and 'agent discover' steps; side-effecting
+  calls are intentionally not workflow actions
+- runner: RegisterStep for externally defined step types
+- server: Handle() to mount additional handlers
+- storage: -tags noduckdb for pure-Go (Android/Termux) builds
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FK4VVX3rkFifiS3duwbCEi
+---
+ pkg/config/config.go           | 16 ++++++++--
+ pkg/runner/agent.go            | 54 ++++++++++++++++++++++++++++++++++
+ pkg/runner/extension.go        | 37 +++++++++++++++++++++++
+ pkg/runner/tool.go             | 54 ++++++++++++++++++++++++++++++++++
+ pkg/runner/workflow.go         | 28 +++++++++++++++++-
+ pkg/server/server.go           | 11 +++++++
+ pkg/storage/duckdb.go          |  6 ++++
+ pkg/storage/duckdb_disabled.go | 12 ++++++++
+ pkg/storage/storage.go         |  2 +-
+ 9 files changed, 216 insertions(+), 4 deletions(-)
+ create mode 100644 modelplexer/pkg/runner/agent.go
+ create mode 100644 modelplexer/pkg/runner/extension.go
+ create mode 100644 modelplexer/pkg/runner/tool.go
+ create mode 100644 modelplexer/pkg/storage/duckdb_disabled.go
+
+diff --git a/pkg/config/config.go b/pkg/config/config.go
+index be78288..0aef2bc 100644
+--- a/pkg/config/config.go
++++ b/pkg/config/config.go
+@@ -9,6 +9,7 @@ type Config struct {
+ 	Embedders []Embedder `json:"embedders" yaml:"embedders"`
+ 	Storage   []Storage  `json:"storage" yaml:"storage"`
+ 	Tools     []Tool     `json:"tools" yaml:"tools"`
++	Agents    []Agent    `json:"agents" yaml:"agents"`
+ }
+ 
+ type Ref struct {
+@@ -70,5 +71,16 @@ type Storage struct {
+ 	Config map[string]string `json:"config" yaml:"config"`
+ }
+ 
+-// Tool represents a tool available to a service or workflow
+-type Tool struct{}
++// Tool represents a tool provider (such as an MCP server) available to a service or workflow
++type Tool struct {
++	Name   string            `json:"name" yaml:"name"`
++	Type   string            `json:"type" yaml:"type"`
++	Config map[string]string `json:"config" yaml:"config"`
++}
++
++// Agent represents a remote agent (such as an A2A agent) available to a workflow
++type Agent struct {
++	Name   string            `json:"name" yaml:"name"`
++	Type   string            `json:"type" yaml:"type"`
++	Config map[string]string `json:"config" yaml:"config"`
++}
+diff --git a/pkg/runner/agent.go b/pkg/runner/agent.go
+new file mode 100644
+index 0000000..62d4877
+--- /dev/null
++++ b/pkg/runner/agent.go
+@@ -0,0 +1,54 @@
++package runner
++
++import (
++	"encoding/json"
++	"fmt"
++
++	"github.com/cohix/modelplexer/pkg/agent"
++	"github.com/cohix/modelplexer/pkg/config"
++)
++
++// runAgent runs read-only agent actions. Task delegation is side-effecting and is deliberately not
++// exposed as a workflow action; it is performed by an executor after authorization.
++func (r *Runner) runAgent(stp config.Step, vars map[string]Multivar) (*Multivar, string, error) {
++	var mult *Multivar
++
++	ag := r.agent(stp.Ref)
++	if ag == nil {
++		return nil, "", fmt.Errorf("agent with ref %s not found", stp.Ref)
++	}
++
++	switch stp.Action {
++	case "discover":
++		card, err := ag.Card()
++		if err != nil {
++			return nil, "", fmt.Errorf("agent with ref %s resulted in error: %w", stp.Ref, err)
++		}
++
++		cardBytes, err := json.Marshal(card)
++		if err != nil {
++			return nil, "", fmt.Errorf("failed to json.Marshal: %w", err)
++		}
++
++		mult = &Multivar{Any: card, String: string(cardBytes)}
++	default:
++		return nil, "", fmt.Errorf("agent with ref %s called with invalid action %s", stp.Ref, stp.Action)
++	}
++
++	key := "agent"
++	if stp.Var != "" {
++		key = stp.Var
++	}
++
++	return mult, key, nil
++}
++
++func (r *Runner) agent(ref string) agent.Agent {
++	for _, ag := range r.config.Agents {
++		if ag.Name == ref {
++			return agent.AgentOfType(ag.Type, ag.Config)
++		}
++	}
++
++	return nil
++}
+diff --git a/pkg/runner/extension.go b/pkg/runner/extension.go
+new file mode 100644
+index 0000000..4c1a40b
+--- /dev/null
++++ b/pkg/runner/extension.go
+@@ -0,0 +1,37 @@
++package runner
++
++import (
++	"sync"
++
++	"github.com/cohix/modelplexer/pkg/config"
++)
++
++// StepFunc runs a workflow step of an externally registered type and returns
++// the resulting var and the key it should be stored under
++type StepFunc func(cfg *config.Config, stp config.Step, vars map[string]Multivar) (*Multivar, string, error)
++
++var (
++	extensions    = map[string]StepFunc{}
++	extensionLock = sync.RWMutex{}
++)
++
++// RegisterStep registers a handler for workflow steps of the given type.
++// Built-in step types always take precedence.
++func RegisterStep(stepType string, fn StepFunc) {
++	extensionLock.Lock()
++	defer extensionLock.Unlock()
++
++	extensions[stepType] = fn
++}
++
++func extensionStep(stepType string) StepFunc {
++	extensionLock.RLock()
++	defer extensionLock.RUnlock()
++
++	return extensions[stepType]
++}
++
++// ResolveParam resolves a step param against the workflow vars (for use by registered steps)
++func ResolveParam(key string, params map[string]string, vars map[string]Multivar, optional bool) (*Multivar, error) {
++	return resolveParam(key, params, vars, optional)
++}
+diff --git a/pkg/runner/tool.go b/pkg/runner/tool.go
+new file mode 100644
+index 0000000..bbc83b3
+--- /dev/null
++++ b/pkg/runner/tool.go
+@@ -0,0 +1,54 @@
++package runner
++
++import (
++	"encoding/json"
++	"fmt"
++
++	"github.com/cohix/modelplexer/pkg/config"
++	"github.com/cohix/modelplexer/pkg/tool"
++)
++
++// runTool runs read-only tool actions. Tool calls are side-effecting and are deliberately not
++// exposed as a workflow action; they are performed by an executor after authorization.
++func (r *Runner) runTool(stp config.Step, vars map[string]Multivar) (*Multivar, string, error) {
++	var mult *Multivar
++
++	tl := r.tool(stp.Ref)
++	if tl == nil {
++		return nil, "", fmt.Errorf("tool with ref %s not found", stp.Ref)
++	}
++
++	switch stp.Action {
++	case "list":
++		tools, err := tl.List()
++		if err != nil {
++			return nil, "", fmt.Errorf("tool with ref %s resulted in error: %w", stp.Ref, err)
++		}
++
++		listBytes, err := json.Marshal(tools)
++		if err != nil {
++			return nil, "", fmt.Errorf("failed to json.Marshal: %w", err)
++		}
++
++		mult = &Multivar{Tool: &tool.Result{Tools: tools}, String: string(listBytes)}
++	default:
++		return nil, "", fmt.Errorf("tool with ref %s called with invalid action %s", stp.Ref, stp.Action)
++	}
++
++	key := "tool"
++	if stp.Var != "" {
++		key = stp.Var
++	}
++
++	return mult, key, nil
++}
++
++func (r *Runner) tool(ref string) tool.Tool {
++	for _, tl := range r.config.Tools {
++		if tl.Name == ref {
++			return tool.ToolOfType(tl.Type, tl.Config)
++		}
++	}
++
++	return nil
++}
+diff --git a/pkg/runner/workflow.go b/pkg/runner/workflow.go
+index 909776e..58dace0 100644
+--- a/pkg/runner/workflow.go
++++ b/pkg/runner/workflow.go
+@@ -75,9 +75,35 @@ func (r *Runner) RunWorkflow(ref string, params map[string]string) (*Result, err
+ 					return nil, fmt.Errorf("failed to runImporter: %w", err)
+ 				}
+ 
++				vars[key] = *mult
++
++			case "tool":
++				mult, key, err := r.runTool(stp, vars)
++				if err != nil {
++					return nil, fmt.Errorf("failed to runTool: %w", err)
++				}
++
++				vars[key] = *mult
++
++			case "agent":
++				mult, key, err := r.runAgent(stp, vars)
++				if err != nil {
++					return nil, fmt.Errorf("failed to runAgent: %w", err)
++				}
++
+ 				vars[key] = *mult
+ 			default:
+-				return nil, fmt.Errorf("workflow step has invalid type %s", stp.Type)
++				ext := extensionStep(stp.Type)
++				if ext == nil {
++					return nil, fmt.Errorf("workflow step has invalid type %s", stp.Type)
++				}
++
++				mult, key, err := ext(r.config, stp, vars)
++				if err != nil {
++					return nil, fmt.Errorf("failed to run %s step: %w", stp.Type, err)
++				}
++
++				vars[key] = *mult
+ 			}
+ 		}
+ 	}
+diff --git a/pkg/server/server.go b/pkg/server/server.go
+index 89caec4..db6271a 100644
+--- a/pkg/server/server.go
++++ b/pkg/server/server.go
+@@ -10,17 +10,24 @@ import (
+ 
+ type Server struct {
+ 	config *config.Config
++	extra  map[string]http.Handler
+ }
+ 
+ // New returns a new server
+ func New(config *config.Config) (*Server, error) {
+ 	s := &Server{
+ 		config: config,
++		extra:  map[string]http.Handler{},
+ 	}
+ 
+ 	return s, nil
+ }
+ 
++// Handle registers an additional handler to be served alongside the configured routes
++func (s *Server) Handle(path string, handler http.Handler) {
++	s.extra[path] = handler
++}
++
+ // Start starts the server
+ func (s *Server) Start() error {
+ 	mux := http.NewServeMux()
+@@ -29,6 +36,10 @@ func (s *Server) Start() error {
+ 		mux.HandleFunc(r.Path, s.handlerForRoute(r))
+ 	}
+ 
++	for path, h := range s.extra {
++		mux.Handle(path, h)
++	}
++
+ 	srv := &http.Server{
+ 		Handler: mux,
+ 		Addr:    ":4141",
+diff --git a/pkg/storage/duckdb.go b/pkg/storage/duckdb.go
+index 2b97fe3..1eb5e93 100644
+--- a/pkg/storage/duckdb.go
++++ b/pkg/storage/duckdb.go
+@@ -1,3 +1,5 @@
++//go:build !noduckdb
++
+ package storage
+ 
+ import (
+@@ -21,6 +23,10 @@ type duckDBStorage struct {
+ 	created map[string]bool
+ }
+ 
++func newDuckDBStorage(config map[string]string) Storage {
++	return &duckDBStorage{config, nil, map[string]bool{}}
++}
++
+ func (d *duckDBStorage) InsertEmbedding(collection string, ref string, embedding []float32, batch string) (*Result, error) {
+ 	ctx, cancel := context.WithTimeout(context.Background(), time.Second*10)
+ 	defer cancel()
+diff --git a/pkg/storage/duckdb_disabled.go b/pkg/storage/duckdb_disabled.go
+new file mode 100644
+index 0000000..1e1b388
+--- /dev/null
++++ b/pkg/storage/duckdb_disabled.go
+@@ -0,0 +1,12 @@
++//go:build noduckdb
++
++package storage
++
++import "log/slog"
++
++// newDuckDBStorage is used when built with -tags noduckdb (e.g. pure-Go builds for Android/Termux,
++// where the prebuilt glibc DuckDB static library cannot be linked)
++func newDuckDBStorage(config map[string]string) Storage {
++	slog.Warn("duckdb storage unavailable: built with noduckdb tag")
++	return nil
++}
+diff --git a/pkg/storage/storage.go b/pkg/storage/storage.go
+index f5af555..c58386b 100644
+--- a/pkg/storage/storage.go
++++ b/pkg/storage/storage.go
+@@ -38,7 +38,7 @@ func StorageOfType(name, stType string, config map[string]string) Storage {
+ 	var str Storage
+ 	switch stType {
+ 	case "duckdb":
+-		str = &duckDBStorage{config, nil, map[string]bool{}}
++		str = newDuckDBStorage(config)
+ 	}
+ 
+ 	if str == nil {
+-- 
+2.43.0
+

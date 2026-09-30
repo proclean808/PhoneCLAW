@@ -1,0 +1,30 @@
+--- boot supplied mplex.yaml (8s window)
+2026/09/30 07:47:35 INFO --- Starting Modelplexer Server--- 
+2026/09/30 07:47:35 INFO starting importer name=k8s-files
+2026/09/30 07:47:35 INFO starting server addr=:4141
+2026/09/30 07:47:35 ERROR error from WalkDir: lstat /Users/cohix-lab/workspaces/cohix/kubernetes-the-hard-way/docs: no such file or directory
+2026/09/30 07:47:35 INFO file import complete count=0
+2026/09/30 07:47:35 INFO ran importer successfully name=k8s-files
+2026/09/30 07:47:35 ERROR failed to runStorage: failed to Cleanup: failed to Exec: Catalog Error: Table with name collection_k8s does not exist!
+Did you mean "temp.information_schema.columns"?
+LINE 1: DELETE FROM collection_k8s WHERE batch != ?;
+                    ^
+--- POST /k8s
+2026/09/30 07:47:38 INFO generating embedding embedder=ollama
+2026/09/30 07:47:38 ERROR failed to RunWorkflow: failed to runEmbedder: embedder with ref ollama/arctic resulted in error: failed to Do: Post "http://localhost:11434/api/embeddings": dial tcp 127.0.0.1:11434: connect: connection refused
+http=500
+--- aarch64 CGO_ENABLED=0
+# github.com/marcboeker/go-duckdb
+/root/go/pkg/mod/github.com/marcboeker/go-duckdb@v1.7.0/transaction.go:6:5: undefined: conn
+exit=1
+--- android/arm64 CGO_ENABLED=0
+# github.com/marcboeker/go-duckdb
+/root/go/pkg/mod/github.com/marcboeker/go-duckdb@v1.7.0/transaction.go:6:5: undefined: conn
+--- toolchains
+/usr/bin/clang
+LICENSE.txt
+darwin_amd64
+darwin_arm64
+freebsd_amd64
+linux_amd64
+linux_arm64

@@ -1,0 +1,73 @@
+=== RUN   TestA2ACardAndSend
+--- PASS: TestA2ACardAndSend (0.00s)
+=== RUN   TestA2AErrors
+--- PASS: TestA2AErrors (0.00s)
+PASS
+ok  	github.com/cohix/modelplexer/pkg/agent	0.010s
+=== RUN   TestCapabilities
+--- PASS: TestCapabilities (0.01s)
+=== RUN   TestLocality
+--- PASS: TestLocality (0.00s)
+=== RUN   TestProposeToolIgnoresModelAuthorization
+--- PASS: TestProposeToolIgnoresModelAuthorization (0.01s)
+=== RUN   TestProposeRejects
+--- PASS: TestProposeRejects (0.00s)
+=== RUN   TestProposeAgent
+--- PASS: TestProposeAgent (0.00s)
+=== RUN   TestCommitRequiresAuthorization
+--- PASS: TestCommitRequiresAuthorization (0.00s)
+=== RUN   TestCommitAndVerifyEvidence
+--- PASS: TestCommitAndVerifyEvidence (0.00s)
+=== RUN   TestCommitExecutionFailureProducesEvidence
+--- PASS: TestCommitExecutionFailureProducesEvidence (0.00s)
+=== RUN   TestExtractJSONObject
+--- PASS: TestExtractJSONObject (0.00s)
+=== RUN   TestProposalWorkflowStep
+--- PASS: TestProposalWorkflowStep (0.00s)
+=== RUN   TestHTTPHandler
+--- PASS: TestHTTPHandler (0.01s)
+=== RUN   TestReadSectionFromFile
+--- PASS: TestReadSectionFromFile (0.01s)
+=== RUN   TestExampleConfigParses
+--- PASS: TestExampleConfigParses (0.00s)
+PASS
+ok  	github.com/cohix/modelplexer/pkg/platformula	0.053s
+=== RUN   TestWorkflowWithLLMuxToolAndAgent
+--- PASS: TestWorkflowWithLLMuxToolAndAgent (0.00s)
+=== RUN   TestToolAndAgentSideEffectActionsRejected
+--- PASS: TestToolAndAgentSideEffectActionsRejected (0.00s)
+=== RUN   TestExtensionStep
+--- PASS: TestExtensionStep (0.00s)
+PASS
+ok  	github.com/cohix/modelplexer/pkg/runner	0.013s
+=== RUN   TestLLMuxCompletion
+--- PASS: TestLLMuxCompletion (0.00s)
+=== RUN   TestLLMuxErrors
+--- PASS: TestLLMuxErrors (0.00s)
+=== RUN   TestLLMuxDefaultURL
+--- PASS: TestLLMuxDefaultURL (0.00s)
+PASS
+ok  	github.com/cohix/modelplexer/pkg/service	0.012s
+=== RUN   TestMCPStdio
+--- PASS: TestMCPStdio (0.02s)
+=== RUN   TestMCPHTTPJSON
+--- PASS: TestMCPHTTPJSON (0.00s)
+=== RUN   TestMCPHTTPEventStream
+--- PASS: TestMCPHTTPEventStream (0.00s)
+=== RUN   TestMCPConfigErrors
+--- PASS: TestMCPConfigErrors (0.00s)
+PASS
+ok  	github.com/cohix/modelplexer/pkg/tool	0.028s
+
+--- race
+ok  	github.com/cohix/modelplexer/pkg/agent	1.030s
+ok  	github.com/cohix/modelplexer/pkg/platformula	1.107s
+ok  	github.com/cohix/modelplexer/pkg/runner	1.038s
+ok  	github.com/cohix/modelplexer/pkg/service	1.030s
+ok  	github.com/cohix/modelplexer/pkg/tool	4.101s
+--- noduckdb
+ok  	github.com/cohix/modelplexer/pkg/agent	0.015s
+ok  	github.com/cohix/modelplexer/pkg/platformula	0.041s
+ok  	github.com/cohix/modelplexer/pkg/runner	0.016s
+ok  	github.com/cohix/modelplexer/pkg/service	0.014s
+ok  	github.com/cohix/modelplexer/pkg/tool	0.029s

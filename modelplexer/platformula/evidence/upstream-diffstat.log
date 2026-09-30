@@ -1,0 +1,23 @@
+--- upstream files changed vs 72016aa:
+Only in ./cmd: pfmplexsrv
+Only in .: examples
+Only in .: internal
+Only in ./pkg: agent
+Files $SCRATCH/modelplexer/pkg/config/config.go and ./pkg/config/config.go differ
+Only in ./pkg: platformula
+Only in ./pkg/runner: agent.go
+Only in ./pkg/runner: extension.go
+Only in ./pkg/runner: runner_test.go
+Only in ./pkg/runner: tool.go
+Files $SCRATCH/modelplexer/pkg/runner/workflow.go and ./pkg/runner/workflow.go differ
+Files $SCRATCH/modelplexer/pkg/server/server.go and ./pkg/server/server.go differ
+Only in ./pkg/service: llmux.go
+Only in ./pkg/service: llmux_test.go
+Files $SCRATCH/modelplexer/pkg/service/service.go and ./pkg/service/service.go differ
+Files $SCRATCH/modelplexer/pkg/storage/duckdb.go and ./pkg/storage/duckdb.go differ
+Only in ./pkg/storage: duckdb_disabled.go
+Files $SCRATCH/modelplexer/pkg/storage/storage.go and ./pkg/storage/storage.go differ
+Only in ./pkg/tool: mcp.go
+Only in ./pkg/tool: mcp_test.go
+Files $SCRATCH/modelplexer/pkg/tool/tool.go and ./pkg/tool/tool.go differ
+Only in .: scripts

@@ -1,0 +1,16 @@
+--- git am of platformula/patches onto upstream 72016aa (pristine clone)
+184ca3e platformula: add Linux and Termux smoke tests
+ac88b87 platformula: capability metadata and Logic Lattice execution proposals
+3235e1a modelplexer: add test fixtures and tests for llmux, MCP, A2A, runner
+5ddc072 modelplexer: wire tool/agent plugins, extension steps, extra handlers, noduckdb tag
+5118fd2 modelplexer: add A2A agent provider
+33179dd modelplexer: add MCP tool provider (stdio + streamable HTTP)
+65bb783 modelplexer: add llmux service provider
+72016aa rename complete
+6bb6602 Update main.go
+ok  	github.com/cohix/modelplexer/pkg/agent	0.011s
+ok  	github.com/cohix/modelplexer/pkg/platformula	0.033s
+ok  	github.com/cohix/modelplexer/pkg/runner	0.027s
+ok  	github.com/cohix/modelplexer/pkg/service	0.015s
+ok  	github.com/cohix/modelplexer/pkg/tool	0.029s
+exit=0
