@@ -38,7 +38,7 @@ func StorageOfType(name, stType string, config map[string]string) Storage {
 	var str Storage
 	switch stType {
 	case "duckdb":
-		str = &duckDBStorage{config, nil, map[string]bool{}}
+		str = newDuckDBStorage(config)
 	}
 
 	if str == nil {

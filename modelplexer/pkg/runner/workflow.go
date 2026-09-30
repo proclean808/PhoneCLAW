@@ -76,8 +76,34 @@ func (r *Runner) RunWorkflow(ref string, params map[string]string) (*Result, err
 				}
 
 				vars[key] = *mult
+
+			case "tool":
+				mult, key, err := r.runTool(stp, vars)
+				if err != nil {
+					return nil, fmt.Errorf("failed to runTool: %w", err)
+				}
+
+				vars[key] = *mult
+
+			case "agent":
+				mult, key, err := r.runAgent(stp, vars)
+				if err != nil {
+					return nil, fmt.Errorf("failed to runAgent: %w", err)
+				}
+
+				vars[key] = *mult
 			default:
-				return nil, fmt.Errorf("workflow step has invalid type %s", stp.Type)
+				ext := extensionStep(stp.Type)
+				if ext == nil {
+					return nil, fmt.Errorf("workflow step has invalid type %s", stp.Type)
+				}
+
+				mult, key, err := ext(r.config, stp, vars)
+				if err != nil {
+					return nil, fmt.Errorf("failed to run %s step: %w", stp.Type, err)
+				}
+
+				vars[key] = *mult
 			}
 		}
 	}

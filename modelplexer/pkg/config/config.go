@@ -9,6 +9,7 @@ type Config struct {
 	Embedders []Embedder `json:"embedders" yaml:"embedders"`
 	Storage   []Storage  `json:"storage" yaml:"storage"`
 	Tools     []Tool     `json:"tools" yaml:"tools"`
+	Agents    []Agent    `json:"agents" yaml:"agents"`
 }
 
 type Ref struct {
@@ -70,5 +71,16 @@ type Storage struct {
 	Config map[string]string `json:"config" yaml:"config"`
 }
 
-// Tool represents a tool available to a service or workflow
-type Tool struct{}
+// Tool represents a tool provider (such as an MCP server) available to a service or workflow
+type Tool struct {
+	Name   string            `json:"name" yaml:"name"`
+	Type   string            `json:"type" yaml:"type"`
+	Config map[string]string `json:"config" yaml:"config"`
+}
+
+// Agent represents a remote agent (such as an A2A agent) available to a workflow
+type Agent struct {
+	Name   string            `json:"name" yaml:"name"`
+	Type   string            `json:"type" yaml:"type"`
+	Config map[string]string `json:"config" yaml:"config"`
+}

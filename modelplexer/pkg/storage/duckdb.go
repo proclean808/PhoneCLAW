@@ -1,3 +1,5 @@
+//go:build !noduckdb
+
 package storage
 
 import (
@@ -19,6 +21,10 @@ type duckDBStorage struct {
 	config  map[string]string
 	db      *sql.DB
 	created map[string]bool
+}
+
+func newDuckDBStorage(config map[string]string) Storage {
+	return &duckDBStorage{config, nil, map[string]bool{}}
 }
 
 func (d *duckDBStorage) InsertEmbedding(collection string, ref string, embedding []float32, batch string) (*Result, error) {
