@@ -1,0 +1,96 @@
+
+routes:
+  - path: /k8s
+    workflow:
+      ref: k8s-docs
+
+workflows:
+  - name: k8s-docs
+    stages:
+      - name: k8s-docs-rag
+        steps:
+          - type: embedder
+            ref: ollama/arctic
+            action: generate
+            params:
+              input: $_input
+            var: embedding
+
+          - type: storage
+            ref: duckdb/main
+            action: lookup.cosine
+            params:
+              embedding: $embedding
+              collection: k8s
+              threshold: 0.65
+              limit: 2
+            var: refs
+
+          - type: importer
+            ref: k8s-files
+            action: resolve.refs
+            params:
+              refs: $refs
+              seperator: \n
+            var: context
+
+          - type: service
+            ref: ollama/llama
+            action: completion
+            params:
+              prompt: |
+                $context
+                ----
+                Using the information above, answer the question below in 100 words or less.
+                If the answer is not contained entirely within the information provided, reply 'I do not know' without any additional text.
+                Only provide an answer to the question, do not summarize all of the information.
+                ----
+                Question: $_input
+            var: _response
+
+embedders:
+  - name: ollama/arctic
+    type: ollama
+    config:
+      model: snowflake-arctic-embed
+
+storage:
+  - name: duckdb/main
+    type: duckdb
+    config:
+      dbFilePath: .data/ragoo.db
+
+services:
+  - name: ollama/llama
+    type: ollama
+    config:
+      model: llama3
+
+importers:
+  - name: k8s-files
+    type: file
+    config:
+      directory: /Users/cohix-lab/workspaces/cohix/kubernetes-the-hard-way/docs/
+    steps:
+      - type: embedder
+        ref: ollama/arctic
+        action: generate
+        params:
+          input: $_chunk
+        var: embedding
+
+      - type: storage
+        ref: duckdb/main
+        action: insert.embedding
+        params:
+          embedding: $embedding
+          ref: $_ref
+          batch: $_batch
+          collection: k8s
+    cleanup:
+      type: storage
+      ref: duckdb/main
+      action: cleanup
+      params:
+        batch: $_batch
+        collection: k8s
