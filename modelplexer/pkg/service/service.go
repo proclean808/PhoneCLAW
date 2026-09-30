@@ -15,6 +15,8 @@ func ServiceOfType(strType string, config map[string]string) Service {
 	switch strType {
 	case "ollama":
 		return &ollamaService{config}
+	case "llmux":
+		return &llmuxService{config}
 	}
 
 	return nil
