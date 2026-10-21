@@ -48,6 +48,7 @@ Status = Literal["identified", "candidate", "needs_evidence", "contradicted"]
 # Input models
 # ---------------------------------------------------------------------------
 
+
 class Detection(BaseModel):
     """What a perception model reported about one evidence item."""
     label: str                      # e.g. "fire_extinguisher", "wall_mounted_object"
@@ -114,6 +115,7 @@ class ReconciliationInput(BaseModel):
 # Output models
 # ---------------------------------------------------------------------------
 
+
 class Hypothesis(BaseModel):
     id: str
     label: str
@@ -167,6 +169,7 @@ class ReconciliationOutput(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 _OBJECTIVE_PREFIX = re.compile(
     r"^\s*(?:please\s+)?(?:find|locate|look\s+for|search\s+for|identify|spot)\s+"
     r"(?:a|an|the|any|some)?\s*", re.I)
@@ -217,6 +220,7 @@ def _same_region(a: Optional[List[float]], b: Optional[List[float]]) -> bool:
 # ---------------------------------------------------------------------------
 # Reconciler
 # ---------------------------------------------------------------------------
+
 
 def reconcile(inp: ReconciliationInput, *, now: Optional[datetime] = None,
               approved_approval_ids: Optional[Set[str]] = None) -> ReconciliationOutput:
