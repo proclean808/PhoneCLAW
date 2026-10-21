@@ -30,6 +30,8 @@ import os
 import uuid
 import logging
 
+from reconciliation import ReconciliationInput, ReconciliationOutput, reconcile
+
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
@@ -642,6 +644,38 @@ async def llama_proxy(path: str, request: Request):
                         status_code=502, media_type="application/json")
     return Response(content=forwarded["body"], status_code=forwarded["status"],
                     media_type=forwarded["headers"].get("content-type", "application/json"))
+
+# --- context reconciliation (platformula.context-reconciliation.v0.1) ---
+RECONCILE_VERDICT: Dict[str, Verdict] = {
+    "identified": "success", "candidate": "partial",
+    "needs_evidence": "pending", "contradicted": "partial",
+}
+
+@api.post("/reconcile", response_model=ReconciliationOutput)
+async def reconcile_context(req: ReconciliationInput):
+    if req.requested_action is not None:
+        # The registry, not the client, decides whether an action changes the device.
+        cap = await db.capabilities.find_one({"id": req.requested_action.capability_id}, {"_id": 0})
+        if cap is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"unknown capability {req.requested_action.capability_id}")
+        req.requested_action.device_changing = bool(cap.get("requires_approval")) or \
+            "read" not in cap.get("tags", [])
+    approved: set = set()
+    if req.requested_action is not None and req.requested_action.approval_id:
+        appr = await db.approvals.find_one({
+            "id": req.requested_action.approval_id, "resolution": "approved",
+            "capability_id": req.requested_action.capability_id}, {"_id": 0})
+        if appr:
+            approved.add(appr["id"])
+    out = reconcile(req, approved_approval_ids=approved)
+    rec = AuditRecord(
+        kind="system", verdict=RECONCILE_VERDICT[out.status],
+        summary=f"reconcile '{req.objective}': {out.status}",
+        args={"input": req.model_dump(), "output": out.model_dump()},
+        completed_at=_now(), tags=["reconciliation", out.status])
+    await db.audit.insert_one(rec.model_dump())
+    return out
 
 # --- diagnostics: a real end-to-end summary for the UI ---
 class ControlPlaneStatus(BaseModel):

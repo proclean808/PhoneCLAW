@@ -74,6 +74,13 @@ FastAPI + Mongo. Endpoints (all `/api`):
 - `POST /audit`, `GET /audit`, `GET /audit/{id}` — evidence includes
   `gateway_url`, `request_payload` (auth token redacted), `response_payload`
 - `GET /personas`, `POST /personas`, `PATCH /personas/{id}`, `DELETE /personas/{id}`
+- `POST /reconcile` — `platformula.context-reconciliation.v0.1`
+  (`backend/reconciliation.py`): perception detections + context +
+  corrections → observations / hypotheses / contradictions / status.
+  Context is advisory only; independence counts distinct captures, not
+  agreeing models; never reports absence; device-changing actions are
+  gated on an approved approval (registry decides, not the client).
+  Each call is audit-recorded (`kind=system`, tag `reconciliation`).
 - **Preview proxies** — `/api/gateway/*`, `/api/llama/*` (transparent, no
   auth enforcement; auth stays on the gateway)
 
