@@ -43,6 +43,9 @@ IDENTIFY_MIN_CONFIDENCE = 0.8
 IDENTIFY_MIN_INDEPENDENT_CAPTURES = 2
 
 Status = Literal["identified", "candidate", "needs_evidence", "contradicted"]
+# How the detected thing appears in the frame. A poster of a cable car or a
+# mirror image of an extinguisher is a real observation, but not the object.
+Presentation = Literal["physical", "depicted", "reflection", "unknown"]
 
 # ---------------------------------------------------------------------------
 # Input models
@@ -56,6 +59,7 @@ class Detection(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     source_model: str               # e.g. "yolo-v11n-ondevice"
     region: Optional[List[float]] = None  # [x, y, w, h], normalized
+    presentation: Presentation = "unknown"
 
 
 class Evidence(BaseModel):
@@ -64,6 +68,10 @@ class Evidence(BaseModel):
     captured_at: str
     uri: str
     detections: List[Detection] = Field(default_factory=list)
+    # Labels each model that looked at this capture is able to report, e.g.
+    # {"efficientdet-lite0": [<80 COCO labels>]}. Open-vocabulary models are
+    # simply left out. Lets the reconciler say "this detector cannot see X".
+    vocabularies: Dict[str, List[str]] = Field(default_factory=dict)
 
 
 class ContextClaim(BaseModel):
@@ -80,6 +88,7 @@ class Observation(BaseModel):
     confidence: float
     source_model: str
     region: Optional[List[float]] = None
+    presentation: Presentation = "unknown"
     origin: Literal["evidence", "prior"] = "evidence"
     relabeled_from: Optional[str] = None
     relabeled_by: Optional[str] = None  # correction id
@@ -119,7 +128,9 @@ class ReconciliationInput(BaseModel):
 class Hypothesis(BaseModel):
     id: str
     label: str
-    matches_objective: bool
+    presentation: Literal["direct", "depicted", "reflection"]  # physical/unknown -> direct
+    matches_objective: bool                # a direct view of the target
+    depicts_objective: bool = False        # target seen only as a picture or reflection
     confidence: float                      # max observation confidence
     supporting_observation_ids: List[str]
     supporting_evidence_ids: List[str]
@@ -130,7 +141,7 @@ class Hypothesis(BaseModel):
 
 
 class Contradiction(BaseModel):
-    kind: Literal["competing_labels", "correction_conflicts_with_detection"]
+    kind: Literal["competing_labels", "correction_conflicts_with_detection", "presentation_conflict"]
     detail: str
     evidence_ids: List[str] = Field(default_factory=list)
     hypothesis_ids: List[str] = Field(default_factory=list)
@@ -157,6 +168,7 @@ class ReconciliationOutput(BaseModel):
     supporting_evidence_ids: List[str]
     contradictions: List[Contradiction]
     not_detected_in: List[str]
+    undetectable_by: List[str]             # models whose vocabulary lacks the target
     context_notes: List[ContextNote]
     corrections: List[AppliedCorrection]
     status: Status
@@ -206,6 +218,10 @@ def _parse_ts(value: Optional[str]) -> Optional[datetime]:
     return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
 
 
+def _group(p: Presentation) -> str:
+    return p if p in ("depicted", "reflection") else "direct"
+
+
 def _same_region(a: Optional[List[float]], b: Optional[List[float]]) -> bool:
     if a is None or b is None:
         return True  # unlocalized detections on one frame may refer to the same thing
@@ -237,7 +253,7 @@ def reconcile(inp: ReconciliationInput, *, now: Optional[datetime] = None,
             observations.append(Observation(
                 id=f"{ev.id}:obs-{i + 1}", evidence_id=ev.id, label=normalize_label(d.label),
                 description=d.description, confidence=d.confidence,
-                source_model=d.source_model, region=d.region))
+                source_model=d.source_model, region=d.region, presentation=d.presentation))
     obs_by_id = {o.id: o for o in observations}
 
     # 6a. Relabel corrections mutate labels but keep the original with provenance.
@@ -252,32 +268,37 @@ def reconcile(inp: ReconciliationInput, *, now: Optional[datetime] = None,
         corrections.append(applied)
 
     # 3/4. One hypothesis per distinct label; independence counted by capture.
-    by_label: Dict[str, List[Observation]] = {}
+    by_key: Dict[tuple, List[Observation]] = {}
     for o in observations:
-        by_label.setdefault(o.label, []).append(o)
+        by_key.setdefault((o.label, _group(o.presentation)), []).append(o)
     hypotheses: List[Hypothesis] = []
-    for idx, (label, obs) in enumerate(sorted(by_label.items()), start=1):
+    hyp_of_obs: Dict[str, Hypothesis] = {}
+    for idx, ((label, group), obs) in enumerate(sorted(by_key.items()), start=1):
         ev_ids = sorted({o.evidence_id for o in obs})
+        is_target = _matches(label, target)
         hypotheses.append(Hypothesis(
-            id=f"hyp-{idx}", label=label, matches_objective=_matches(label, target),
+            id=f"hyp-{idx}", label=label, presentation=group,
+            matches_objective=is_target and group == "direct",
+            depicts_objective=is_target and group != "direct",
             confidence=max(o.confidence for o in obs),
             supporting_observation_ids=[o.id for o in obs],
             supporting_evidence_ids=ev_ids, independent_captures=len(ev_ids),
             agreeing_models=sorted({o.source_model for o in obs})))
-    hyp_by_label = {h.label: h for h in hypotheses}
+        for o in obs:
+            hyp_of_obs[o.id] = hypotheses[-1]
 
     # 6b. Reject / confirm corrections.
     contradictions: List[Contradiction] = []
     for applied in corrections:
         if applied.action not in ("reject", "confirm") or not applied.target_label:
             continue
-        h = hyp_by_label.get(normalize_label(applied.target_label))
-        if h is None:
-            continue
-        h.state = "rejected_by_user" if applied.action == "reject" else "confirmed_by_user"
-        h.correction_ids.append(applied.id)
-        applied.applied_to.append(h.id)
-        if applied.action == "reject" and h.confidence >= CANDIDATE_MIN_CONFIDENCE:
+        wanted = normalize_label(applied.target_label)
+        for h in (h for h in hypotheses if h.label == wanted):
+            h.state = "rejected_by_user" if applied.action == "reject" else "confirmed_by_user"
+            h.correction_ids.append(applied.id)
+            applied.applied_to.append(h.id)
+            if applied.action != "reject" or h.confidence < CANDIDATE_MIN_CONFIDENCE:
+                continue
             contradictions.append(Contradiction(
                 kind="correction_conflicts_with_detection",
                 detail=(f"User rejected '{h.label}' but detections reported it at "
@@ -285,24 +306,40 @@ def reconcile(inp: ReconciliationInput, *, now: Optional[datetime] = None,
                 evidence_ids=h.supporting_evidence_ids, hypothesis_ids=[h.id],
                 correction_ids=[applied.id]))
 
-    # 3. Competing labels on the same region of the same capture.
+    # 3. Competing labels, or a direct view vs. a picture/reflection, on the
+    #    same region of the same capture.
+    def live(o: Observation) -> bool:
+        return hyp_of_obs[o.id].state != "rejected_by_user"
+
     for ev_id in sorted({o.evidence_id for o in observations}):
-        ev_obs = [o for o in observations
-                  if o.evidence_id == ev_id and o.confidence >= CANDIDATE_MIN_CONFIDENCE]
+        ev_obs = [o for o in observations if o.evidence_id == ev_id and live(o)
+                  and o.confidence >= CANDIDATE_MIN_CONFIDENCE]
         targets = [o for o in ev_obs if _matches(o.label, target)]
-        rivals = [o for o in ev_obs if not _matches(o.label, target)
-                  and hyp_by_label[o.label].state != "rejected_by_user"]
-        for t in targets:
-            if hyp_by_label[t.label].state == "rejected_by_user":
-                continue
+        rivals = [o for o in ev_obs if not _matches(o.label, target)]
+        seen = set()
+        for t in (t for t in targets if _group(t.presentation) == "direct"):
+            th = hyp_of_obs[t.id]
             for r in rivals:
-                if _same_region(t.region, r.region) and r.label not in _GENERIC_LABELS:
-                    contradictions.append(Contradiction(
-                        kind="competing_labels",
-                        detail=(f"{ev_id}: same region reported as '{t.label}' "
-                                f"({t.confidence:.2f}) and '{r.label}' ({r.confidence:.2f})."),
-                        evidence_ids=[ev_id],
-                        hypothesis_ids=[hyp_by_label[t.label].id, hyp_by_label[r.label].id]))
+                rh = hyp_of_obs[r.id]
+                if (th.id, rh.id) in seen or r.label in _GENERIC_LABELS \
+                        or not _same_region(t.region, r.region):
+                    continue
+                seen.add((th.id, rh.id))
+                contradictions.append(Contradiction(
+                    kind="competing_labels",
+                    detail=(f"{ev_id}: same region reported as '{t.label}' "
+                            f"({t.confidence:.2f}) and '{r.label}' ({r.confidence:.2f})."),
+                    evidence_ids=[ev_id], hypothesis_ids=[th.id, rh.id]))
+            for r in (r for r in targets if _group(r.presentation) != "direct"):
+                rh = hyp_of_obs[r.id]
+                if (th.id, rh.id) in seen or not _same_region(t.region, r.region):
+                    continue
+                seen.add((th.id, rh.id))
+                contradictions.append(Contradiction(
+                    kind="presentation_conflict",
+                    detail=(f"{ev_id}: '{t.label}' reported both as the object itself "
+                            f"({t.source_model}) and as a {r.presentation} ({r.source_model})."),
+                    evidence_ids=[ev_id], hypothesis_ids=[th.id, rh.id]))
 
     # 2. Context is advisory only.
     context_notes: List[ContextNote] = []
@@ -340,10 +377,16 @@ def reconcile(inp: ReconciliationInput, *, now: Optional[datetime] = None,
 
     detected_in = {o.evidence_id for o in target_obs}
     not_detected_in = [ev.id for ev in inp.evidence if ev.id not in detected_in]
+    undetectable_by = sorted({m for ev in inp.evidence for m, vocab in ev.vocabularies.items()
+                              if not any(_matches(v, target) for v in vocab)})
+    likeness = [o for h in hypotheses if h.depicts_objective and h.state != "rejected_by_user"
+                for o in (obs_by_id[i] for i in h.supporting_observation_ids)]
+    likeness_obs = max(likeness, key=lambda o: o.confidence) if likeness else None
 
     next_capture = _next_capture(status, target, observations, target_obs,
-                                 target_conflicts, hyp_by_label)
-    spoken = _spoken(status, target, supporting, next_capture)
+                                 target_conflicts, hyp_of_obs, likeness_obs)
+    spoken = _spoken(status, target, supporting, next_capture, likeness_obs,
+                     undetectable_by if status == "needs_evidence" else [])
 
     # 7. Approval gate.
     authorized = pending = None
@@ -358,6 +401,7 @@ def reconcile(inp: ReconciliationInput, *, now: Optional[datetime] = None,
         target=target, observations=observations, hypotheses=hypotheses,
         supporting_evidence_ids=supporting if status != "needs_evidence" else [],
         contradictions=contradictions, not_detected_in=not_detected_in,
+        undetectable_by=undetectable_by,
         context_notes=context_notes, corrections=corrections, status=status,
         next_capture=next_capture, spoken_response=spoken,
         authorized_action=authorized, pending_approval=pending)
@@ -372,37 +416,56 @@ def _describe(o: Observation) -> str:
     return o.description or o.label
 
 
+def _lc(text: str) -> str:
+    return text[0].lower() + text[1:]
+
+
 def _next_capture(status: Status, target: str, observations: List[Observation],
                   target_obs: List[Observation], conflicts: List[Contradiction],
-                  hyp_by_label: Dict[str, Hypothesis]) -> Optional[str]:
+                  hyp_of_obs: Dict[str, Hypothesis],
+                  likeness: Optional[Observation]) -> Optional[str]:
     if status == "identified":
         return None
     if status == "contradicted":
-        return f"Closer, well-lit view of the object in {conflicts[0].evidence_ids[0]} to resolve competing labels"
+        c = conflicts[0]
+        if c.kind == "presentation_conflict":
+            return (f"Move to change the angle on the {target} in {c.evidence_ids[0]}; "
+                    f"a real object keeps its shape, a picture or reflection shifts or flattens")
+        return f"Closer, well-lit view of the object in {c.evidence_ids[0]} to resolve competing labels"
     if status == "candidate":
         best = max(target_obs, key=lambda o: o.confidence)
         return f"Second capture of the {_describe(best)} from a different angle"
+    if likeness is not None:
+        if likeness.presentation == "reflection":
+            return (f"Turn away from the reflective surface in {likeness.evidence_id} "
+                    f"toward where the reflected {target} would be")
+        return f"Look beyond the picture in {likeness.evidence_id} for a real {target}"
     # needs_evidence: zoom in on the most promising thing already seen.
-    pool = target_obs or [o for o in observations
-                          if hyp_by_label[o.label].state != "rejected_by_user"]
+    pool = target_obs or [o for o in observations if hyp_of_obs[o.id].state != "rejected_by_user"]
     if pool:
         best = max(pool, key=lambda o: o.confidence)
         return f"Closer view of the {_describe(best)}"
     return f"Slow pan of nearby walls, exits and corridors to look for {_article(target)} {target}"
 
 
-def _spoken(status: Status, target: str, supporting: List[str],
-            next_capture: Optional[str]) -> str:
+def _spoken(status: Status, target: str, supporting: List[str], next_capture: Optional[str],
+            likeness: Optional[Observation], undetectable_by: List[str]) -> str:
     art = _article(target)
     if status == "identified":
         return f"{target.capitalize()} identified in {', '.join(supporting)}."
     if status == "candidate":
         return (f"Possible {target} in {', '.join(supporting)}, not yet confirmed. "
-                f"Next: {next_capture[0].lower() + next_capture[1:]}.")
+                f"Next: {_lc(next_capture)}.")
     if status == "contradicted":
         return (f"The evidence conflicts on whether this is {art} {target}. "
-                f"Next: {next_capture[0].lower() + next_capture[1:]}.")
+                f"Next: {_lc(next_capture)}.")
     msg = f"I have not identified {art} {target}."
+    if likeness is not None:
+        kind = "a reflection of" if likeness.presentation == "reflection" else "a picture of"
+        msg += f" What I see appears to be {kind} one."
+    if undetectable_by:
+        msg += (f" The {', '.join(undetectable_by)} detector cannot recognise {art} {target}, "
+                f"so a vision model needs to check.")
     if next_capture:
-        msg += f" Next: {next_capture[0].lower() + next_capture[1:]}."
+        msg += f" Next: {_lc(next_capture)}."
     return msg

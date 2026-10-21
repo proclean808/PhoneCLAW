@@ -15,9 +15,9 @@ def frame(fid, *detections, at="2026-10-21T11:59:00Z"):
             "uri": f"local://{fid}.jpg", "detections": list(detections)}
 
 
-def det(label, conf, model="yolo-ondevice", desc="", region=None):
+def det(label, conf, model="yolo-ondevice", desc="", region=None, presentation="unknown"):
     return {"label": label, "confidence": conf, "source_model": model,
-            "description": desc, "region": region}
+            "description": desc, "region": region, "presentation": presentation}
 
 
 def run(**kw):
@@ -169,3 +169,69 @@ def test_read_only_action_authorized_without_approval():
     out = run(requested_action={"capability_id": "fs.list", "args": {"path": "~"},
                                 "device_changing": False})
     assert out.authorized_action is not None
+
+
+# ---------- field cases: extinguisher, curtain, cable car poster, reflection ----------
+# Labels efficientdet-lite0 (Sight Buddy's on-device detector) can emit; COCO
+# has no fire extinguisher, curtain, poster or cable car.
+COCO_SAMPLE = ["person", "chair", "couch", "potted plant", "tv", "fire hydrant", "train", "bus"]
+GEMMA = "gemma-4-e2b"
+
+
+def coco_frame(fid, *detections):
+    f = frame(fid, *detections)
+    f["vocabularies"] = {"efficientdet-lite0": COCO_SAMPLE}
+    return f
+
+
+def test_field_extinguisher_outside_detector_vocabulary():
+    out = run(evidence=[coco_frame("frame-001", det("chair", 0.7, model="efficientdet-lite0"))])
+    assert out.status == "needs_evidence"
+    assert out.undetectable_by == ["efficientdet-lite0"]
+    assert "cannot recognise a fire extinguisher" in out.spoken_response
+    # Once the vision model looks, its finding counts as evidence.
+    out = run(evidence=[coco_frame("frame-001",
+                                   det("fire extinguisher", 0.82, model=GEMMA, presentation="physical"))])
+    assert out.status == "candidate"
+
+
+def test_field_curtain_vs_door_competing_labels():
+    region = [0.3, 0.1, 0.3, 0.8]
+    out = run(objective="Find the door",
+              evidence=[frame("frame-001",
+                              det("door", 0.6, model=GEMMA, region=region, presentation="physical"),
+                              det("curtain", 0.7, model=GEMMA, region=region, presentation="physical"))])
+    assert out.status == "contradicted"
+    assert {h.label for h in out.hypotheses} == {"door", "curtain"}
+    out = run(objective="Find a curtain", evidence=[coco_frame("frame-001")])
+    assert out.undetectable_by == ["efficientdet-lite0"] and out.status == "needs_evidence"
+
+
+def test_field_cable_car_poster_is_not_a_cable_car():
+    out = run(objective="Find a cable car",
+              evidence=[frame("frame-001", det("cable car", 0.93, model=GEMMA, presentation="depicted",
+                                               desc="cable car printed on a wall poster")),
+                        frame("frame-002", det("cable car", 0.9, model=GEMMA, presentation="depicted"))])
+    assert out.status == "needs_evidence"
+    h = out.hypotheses[0]
+    assert h.presentation == "depicted" and h.depicts_objective and not h.matches_objective
+    assert "appears to be a picture of one" in out.spoken_response
+    assert out.next_capture.startswith("Look beyond the picture")
+
+
+def test_field_reflection_is_not_the_object():
+    out = run(evidence=[frame("frame-001", det("fire extinguisher", 0.88, model=GEMMA,
+                                               presentation="reflection"))])
+    assert out.status == "needs_evidence"
+    assert "reflection of one" in out.spoken_response
+    assert out.next_capture.startswith("Turn away from the reflective surface")
+
+
+def test_field_reflection_vs_direct_conflict():
+    region = [0.5, 0.2, 0.1, 0.3]
+    out = run(evidence=[frame("frame-001",
+                              det("fire extinguisher", 0.85, model="yolo", region=region),
+                              det("fire extinguisher", 0.8, model=GEMMA, region=region,
+                                  presentation="reflection"))])
+    assert out.status == "contradicted"
+    assert out.contradictions[0].kind == "presentation_conflict"
